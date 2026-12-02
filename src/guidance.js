@@ -68,8 +68,12 @@ function goalAdvice(s, [label, value, target], m) {
   if (label === "人口") return population(s, target, m);
   const kind = Object.keys(w.buildings).find(k => label === w.buildings[k][0] + "の合計レベル");
   if (kind) return facility(s, kind, prefix);
-  if (label === "食料の累計収穫" || label === "食料生産 / 5秒")
+  if (label === "食料の累計収穫") {
+    if (m.production[2] > m.upkeep)
+      return note(prefix + "畑が食料を作っています。収穫を待ちましょう。畑を増やすと早く達成できます。");
     return facility(s, "farm", prefix);
+  }
+  if (label === "食料生産 / 5秒") return facility(s, "farm", prefix);
   if (label === "兵士" || label === "兵種") {
     if (!w.level(s, "barracks")) return facility(s, "barracks", prefix);
     if (label === "兵士" && s.army.length + s.training.length >= target) return note(prefix + "育成中の兵士が完成するのを待ちましょう。");
@@ -116,7 +120,10 @@ function goalAdvice(s, [label, value, target], m) {
 
 export function advice(s) {
   const m = w.metrics(s), notes = [];
-  const push = a => { if (a && !notes.some(n => n.text === a.text)) notes.push(a); };
+  const push = a => {
+    if (a && !notes.some(n => n.text === a.text ||
+      (a.action && n.action && a.action.kind === n.action.kind && a.action.value === n.action.value))) notes.push(a);
+  };
   if (s.warning || s.enemies.length)
     push(note(s.warning ? "東から敵が近づいています。軍隊画面で兵士を確認し、防衛位置を選びましょう。" : "敵が侵攻中です。軍隊画面で兵士と防衛位置を確認しましょう。", go("tab","army","軍隊画面へ")));
   const food = Math.floor(m.production[2] * (s.boost ? 1.5 : 1));
