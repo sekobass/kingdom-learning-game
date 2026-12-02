@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#213629" />
+    <title>王国開拓物語</title>
+    <link rel="icon" type="image/png" href="./favicon.png" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header class="mast">
+      <div class="brand">
+        <span class="crest" aria-hidden="true">♜</span>
+        <div>
+          <strong>王国開拓物語</strong><small>KINGDOM CHRONICLES</small>
+        </div>
+      </div>
+      <nav aria-label="メニュー">
+        <button id="help" aria-label="遊び方">❔<span> 遊び方</span></button
+        ><button id="records" aria-label="学習記録">
+          ▥<span> 学習記録</span></button
+        ><button id="settings" aria-label="設定">⚙<span> 設定</span></button>
+      </nav>
+    </header>
+    <div id="resources" class="resources" aria-label="王国の資源"></div>
+    <main>
+      <section class="field" aria-label="王国地図">
+        <div class="map-heading">
+          <div>
+            <span id="stage"></span>
+            <h1 id="kingdom"></h1>
+          </div>
+          <button id="pause" aria-pressed="false">Ⅱ 一時停止</button>
+        </div>
+        <div class="map-frame" id="map-frame">
+          <canvas
+            id="map"
+            tabindex="0"
+            aria-label="王国地図。矢印キーで選択、Enterで決定、プラス・マイナスで拡大縮小"
+          ></canvas>
+          <div class="map-top">
+            <span>◆ 開拓地</span><span id="coords">12, 9</span>
+          </div>
+          <button id="request" class="dispatch" hidden>✉ 住民からの依頼</button>
+          <div class="map-controls">
+            <button id="home" title="地図を中央へ" aria-label="地図を中央へ">
+              ⌖</button
+            ><button id="zoom-out" aria-label="縮小">−</button
+            ><button id="zoom-in" aria-label="拡大">＋</button>
+          </div>
+          <div id="map-hint">地図をドラッグして移動</div>
+        </div>
+        <section class="gather">
+          <div>
+            <strong>手動で集める</strong
+            ><small>資源は何度でも集められます</small>
+          </div>
+          <div id="gather"></div>
+        </section>
+      </section>
+      <aside class="sidebar">
+        <section class="card goal">
+          <div class="section-title">
+            <span class="emblem">⚑</span>
+            <div>
+              <small>王国の発展</small>
+              <h2>現在の目標</h2>
+            </div>
+          </div>
+          <div id="goals"></div>
+          <button id="deliver" data-do="deliver" hidden></button>
+          <button id="advance" class="primary">次のステージへ</button>
+        </section>
+        <section class="card workshop">
+          <div class="section-title">
+            <span class="emblem">⚒</span>
+            <div>
+              <small>開拓メニュー</small>
+              <h2>王国をつくる</h2>
+            </div>
+          </div>
+          <div class="tabs" aria-label="開拓メニュー">
+            <button data-tab="build" aria-pressed="true">建設</button
+            ><button data-tab="trade" aria-pressed="false">交易</button
+            ><button data-tab="army" aria-pressed="false">軍隊</button>
+          </div>
+          <div id="actions"></div>
+          <div id="facility"></div>
+        </section>
+      </aside>
+    </main>
+    <footer><span id="saved"></span><span>王国開拓物語</span></footer>
+    <div id="toast" aria-live="polite"></div>
+    <dialog id="dialog" aria-labelledby="dialog-title">
+      <div id="dialog-content"></div>
+    </dialog>
+    <script type="module" src="./src/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "savedAt": "2026-12-02T06:50:00.000Z",
+  "world": {
+    "stage": 7,
+    "ended": false,
+    "pop": 8,
+    "happy": 75,
+    "resources": [76, 28, 42, 14],
+    "seconds": 720,
+    "pulse": 0,
+    "growth": 0,
+    "harvest": 0,
+    "buildings": [
+      {
+        "kind": "house",
+        "x": 13,
+        "y": 9,
+        "level": 1,
+        "remaining": 8,
+        "upgrading": false
+      }
+    ],
+    "army": [],
+    "training": [],
+    "enemies": [],
+    "wave": 0,
+    "wins": 2,
+    "raidIn": 45,
+    "warning": 0,
+    "cooldown": 0,
+    "command": {
+      "mode": "defend",
+      "x": 13,
+      "y": 9
+    },
+    "boost": 30,
+    "bonus": 0,
+    "discount": 6
+  },
+  "learning": {
+    "difficulty": 1,
+    "history": [
+      {
+        "id": "lv1-1",
+        "date": "2026-12-02",
+        "seconds": 0,
+        "hints": 0,
+        "wrong": 0,
+        "deferred": 0,
+        "picks": [3],
+        "result": "first",
+        "difficulty": 1,
+        "field": "文章読解・四則演算",
+        "firstSeen": true,
+        "reward": 30
+      }
+    ],
+    "evaluated": [],
+    "shown": ["lv1-1", "lv1-2"],
+    "active": {
+      "id": "lv1-2",
+      "date": "2026-12-02",
+      "seconds": 0,
+      "hints": 1,
+      "wrong": 1,
+      "deferred": 0,
+      "picks": [3]
+    },
+    "next": 720,
+    "days": {
+      "2026-12-02": {
+        "seconds": 0,
+        "shown": 2
+      }
+    },
+    "guided": false
+  },
+  "settings": {
+    "auto": true,
+    "fixed": 1,
+    "max": 10,
+    "frequency": 480,
+    "pin": "",
+    "bgm": false,
+    "sfx": true
+  },
+  "claimed": ["lv1-1"],
+  "completed": ["lv1-1"]
+}

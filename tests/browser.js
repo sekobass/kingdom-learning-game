@@ -1,0 +1,348 @@
+import assert from "node:assert/strict";
+import { mkdir, readFile, stat } from "node:fs/promises";
+import { createServer } from "node:http";
+import { resolve, extname } from "node:path";
+import { chromium } from "playwright";
+import { fresh, key } from "../src/save.js";
+import { offer } from "../src/learning.js";
+
+const root = resolve(import.meta.dirname, ".."),
+  prefix = "/kingdom-learning-game/";
+const mime = {
+  ".html": "text/html",
+  ".css": "text/css",
+  ".js": "text/javascript",
+  ".png": "image/png",
+};
+const server = createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, "http://localhost");
+    if (!url.pathname.startsWith(prefix)) throw Error("outside prefix");
+    const file = resolve(
+      root,
+      url.pathname.slice(prefix.length) || "index.html",
+    );
+    if (!file.startsWith(root + "/")) throw Error("invalid path");
+    res.setHeader(
+      "Content-Type",
+      (mime[extname(file)] || "application/octet-stream") + "; charset=utf-8",
+    );
+    res.end(await readFile(file));
+  } catch {
+    res.writeHead(404);
+    res.end();
+  }
+});
+await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+let browser;
+try {
+  const systemChromium = await stat("/usr/bin/chromium").then(
+    () => "/usr/bin/chromium",
+    () => undefined,
+  );
+  browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || systemChromium,
+  });
+  await mkdir("test-results", { recursive: true });
+  const url = `http://127.0.0.1:${server.address().port}${prefix}`;
+  const sizes = [
+    [1920, 1080],
+    [1366, 768],
+    [1024, 768],
+    [1180, 820],
+    [768, 1024],
+    [390, 844],
+  ];
+  const d = fresh();
+  d.settings.auto = false;
+  d.settings.fixed = 10;
+  d.world.seconds = d.learning.next;
+  const q = offer(d, () => 0.8);
+  d.savedAt = new Date().toISOString();
+  const liveSave = fresh();
+  liveSave.learning.sinceLive = 2;
+  liveSave.world.seconds = 60;
+  liveSave.world.resources[0] = 12;
+  const liveQuestion = offer(liveSave, () => 0);
+  const legacyFixture = await readFile(
+    new URL("./fixtures/legacy-v1.json", import.meta.url),
+  );
+  for (const [width, height] of sizes) {
+    const context = await browser.newContext({
+      viewport: { width, height },
+      hasTouch: width < 1200,
+      acceptDownloads: true,
+    });
+    const page = await context.newPage(),
+      errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("console", (msg) => {
+      if (msg.type() === "error" && !msg.text().includes("favicon.ico"))
+        errors.push(msg.text());
+    });
+    await page.goto(url);
+    await page.getByRole("button", { name: "開拓を始める" }).click();
+    assert.equal(await page.locator("h1").textContent(), "小さな集落");
+    assert.equal(
+      await page.locator("body").evaluate((e) => e.scrollWidth),
+      width,
+    );
+    const house = page.locator("[data-kind=house]").first(),
+      map = page.locator("#map");
+    await house.click();
+    await map.scrollIntoViewIfNeeded();
+    const box = await map.boundingBox();
+    if (width < 1200)
+      await page.touchscreen.tap(
+        box.x + box.width / 2 + 32,
+        box.y + box.height / 2 + 32,
+      );
+    else {
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("Enter");
+    }
+    await page.getByText("民家の建設を始めました。").waitFor();
+    const sample = () =>
+      map.evaluate((c) => {
+        const { a, e, f } = c.getContext("2d").getTransform();
+        return { a, e, f };
+      });
+    await page.locator("#pause").click();
+    const beforePan = await sample();
+    if (width >= 1200) {
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(
+        box.x + box.width / 2 + 100,
+        box.y + box.height / 2 + 30,
+        { steps: 5 },
+      );
+      await page.mouse.up();
+      await page.waitForFunction((old) => {
+        const { e, f } = document
+          .querySelector("#map")
+          .getContext("2d")
+          .getTransform();
+        return e !== old.e || f !== old.f;
+      }, beforePan);
+    } else {
+      await map.scrollIntoViewIfNeeded();
+      const area = await map.boundingBox(),
+        x = area.x + area.width / 2,
+        y = area.y + area.height / 2;
+      const cdp = await context.newCDPSession(page);
+      const touch = (type, dist) =>
+        cdp.send("Input.dispatchTouchEvent", {
+          type,
+          touchPoints:
+            type === "touchEnd"
+              ? []
+              : [
+                  { x: x - dist, y, id: 1 },
+                  { x: x + dist, y, id: 2 },
+                ],
+        });
+      const beforePinch = await sample();
+      await touch("touchStart", 30);
+      await touch("touchMove", 60);
+      await touch("touchEnd", 0);
+      await page.waitForFunction(
+        (old) =>
+          document.querySelector("#map").getContext("2d").getTransform().a >
+          old.a,
+        beforePinch,
+      );
+      await cdp.detach();
+    }
+    const before = await sample();
+    await page.getByRole("button", { name: "拡大", exact: true }).click();
+    await page.waitForFunction(
+      (old) =>
+        document.querySelector("#map").getContext("2d").getTransform().a >
+        old.a,
+      before,
+    );
+    await page.locator("#settings").click();
+    await page.getByRole("button", { name: "今すぐ保存" }).click();
+    const exportEvent = page.waitForEvent("download");
+    await page.getByRole("button", { name: "JSONを書き出す" }).click();
+    const exported = await exportEvent;
+    assert.equal(
+      JSON.parse(await readFile(await exported.path(), "utf8")).world
+        .buildings[0].kind,
+      "house",
+    );
+    await page.reload();
+    assert.equal(await page.locator("dialog").evaluate((el) => el.open), false);
+    await page.locator("#settings").click();
+    await page.locator("#import-file").setInputFiles({
+      name: "bad.json",
+      mimeType: "application/json",
+      buffer: Buffer.from("invalid"),
+    });
+    await page.getByText(/読み込めませんでした/).waitFor();
+    assert.equal(
+      await page.evaluate(
+        (key) => JSON.parse(localStorage.getItem(key)).world.buildings[0].kind,
+        key,
+      ),
+      "house",
+    );
+    await page.locator("#import-file").setInputFiles({
+      name: "test.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(d)),
+    });
+    await page.getByText("セーブを読み込みました。").waitFor();
+    await page.getByRole("button", { name: "閉じる" }).click();
+    await page.locator("#request").click();
+    const story = page.locator(".story");
+    assert.ok((await story.textContent()).includes("もし"));
+    assert.ok(await story.evaluate((el) => el.scrollWidth <= el.clientWidth));
+    assert.ok(
+      await page
+        .locator("dialog")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    );
+    if (width === 390)
+      await page.screenshot({ path: "test-results/learning-mobile.png" });
+    await page.getByRole("button", { name: "後で読む" }).click();
+    await page.locator("#request").click();
+    await page.getByRole("button", { name: "ヒントを見る" }).click();
+    await page.locator(`[data-do="answer"][data-index="${q.answer}"]`).click();
+    await page.getByText("ヒント・再回答で正解", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "王国に戻る" }).click();
+    await page.locator("#records").click();
+    const csvEvent = page.waitForEvent("download");
+    await page.getByRole("button", { name: "絞り込み結果をCSV出力" }).click();
+    const csv = await readFile(await (await csvEvent).path(), "utf8");
+    assert.ok(csv.startsWith("\ufeff") && csv.includes("ヒント・再回答で正解"));
+    await page.getByRole("button", { name: "閉じる" }).click();
+    await page.locator("#settings").click();
+    await page.locator("#import-file").setInputFiles({
+      name: "live.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(liveSave)),
+    });
+    await page.getByText("セーブを読み込みました。").waitFor();
+    await page.getByRole("button", { name: "閉じる" }).click();
+    await page.getByRole("button", { name: "木材 +8" }).click();
+    await page.locator("#request").click();
+    await page.getByText("あなたの王国", { exact: false }).waitFor();
+    assert.match(await page.locator(".story").textContent(), /木材が12/);
+    assert.ok(
+      await page
+        .locator(".story")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    );
+    await page.getByRole("button", { name: "後で読む" }).click();
+    await page.reload();
+    await page.locator("#request").click();
+    assert.match(await page.locator(".story").textContent(), /木材が12/);
+    const choice = page.locator(
+      `[data-do="answer"][data-index="${liveQuestion.answer}"]`,
+    );
+    assert.equal(await choice.textContent(), "28");
+    await choice.click();
+    await page.getByRole("button", { name: "民家の建設を選ぶ" }).click();
+    await page.getByText("民家を建てる草原を選択").waitFor();
+    if (width === 1920) {
+      await page.locator("#settings").click();
+      await page.locator("#import-file").setInputFiles({
+        name: "legacy.json",
+        mimeType: "application/json",
+        buffer: legacyFixture,
+      });
+      await page.getByText("セーブを読み込みました。").waitFor();
+      await page.getByRole("button", { name: "閉じる" }).click();
+      await page.locator("#request").click();
+      assert.match(await page.locator(".story").textContent(), /畑を1つ/);
+      await page.getByRole("button", { name: "後で読む" }).click();
+      await page.locator("#records").click();
+      assert.equal(
+        await page.locator('[data-setting="frequency"]').inputValue(),
+        "480",
+      );
+      const intervalOptions = await page
+        .locator('[data-setting="frequency"] option')
+        .evaluateAll((options) => options.map((o) => o.value));
+      assert.deepEqual(intervalOptions, [
+        "0",
+        "60",
+        "120",
+        "180",
+        "240",
+        "300",
+        "480",
+      ]);
+    }
+    assert.deepEqual(errors, []);
+    console.log(
+      `${width}×${height}: 建設、ズーム、JSON、通常・動的依頼、CSV、相対パス、画面幅 OK`,
+    );
+    await context.close();
+  }
+  const autosavePage = await browser.newPage();
+  await autosavePage.clock.install();
+  await autosavePage.goto(url);
+  await autosavePage.getByRole("button", { name: "開拓を始める" }).click();
+  await autosavePage.clock.runFor(10500);
+  const stored = await autosavePage.evaluate(
+    (k) => JSON.parse(localStorage.getItem(k)),
+    key,
+  );
+  assert.ok(stored.savedAt && stored.world.seconds > 0);
+  await autosavePage.close();
+  console.log("自動保存: 自動保存周期で進行の保存を確認");
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 960 },
+  });
+  const s = fresh();
+  s.savedAt = new Date().toISOString();
+  s.world.stage = 7;
+  s.world.pop = 22;
+  s.world.happy = 91;
+  s.world.resources = [145, 109, 162, 74];
+  s.world.buildings = [
+    ["farm", 9, 9],
+    ["farm", 10, 9],
+    ["bakery", 10, 10],
+    ["house", 11, 10],
+    ["house", 11, 6],
+    ["house", 13, 6],
+    ["house", 14, 6],
+    ["house", 15, 6],
+    ["wood", 8, 7],
+    ["stone", 18, 5],
+    ["store", 14, 7],
+    ["school", 14, 9],
+    ["well", 13, 9],
+    ["market", 15, 10],
+    ["decor", 11, 9],
+    ["castle", 16, 6],
+    ["barracks", 17, 7],
+    ["wall", 18, 6],
+    ["wall", 18, 7],
+    ["tower", 19, 7],
+  ].map(([kind, x, y]) => ({
+    kind,
+    x,
+    y,
+    level: 1,
+    remaining: 0,
+    upgrading: false,
+  }));
+  for (const [i, type] of ["歩兵", "弓兵", "槍兵", "騎兵"].entries())
+    s.world.army.push({ type, x: 17 + i, y: 8, hp: 24, hit: 0 });
+  await page.addInitScript(
+    ({ key, s }) => localStorage.setItem(key, JSON.stringify(s)),
+    { key, s },
+  );
+  await page.goto(url);
+  await page.locator("#pause").click();
+  await page.screenshot({ path: "test-results/kingdom.png", fullPage: true });
+  await page.close();
+} finally {
+  await browser?.close();
+  server.close();
+}
