@@ -1,5 +1,6 @@
 import { buildings, createWorld, units, size } from "./world.js";
 import { byId } from "./questions.js";
+import { maxHintStage } from "./visual-hints.js";
 import { liveId, questionFor } from "./live-questions.js";
 import {
   newLearning,
@@ -60,7 +61,7 @@ function entryValid(e, history = false) {
     typeof e.date !== "string" ||
     !/^\d{4}-\d{2}-\d{2}$/.test(e.date) ||
     !number(e.seconds) ||
-    !integer(e.hints, 0, 2) ||
+    !integer(e.hints, 0, maxHintStage) ||
     !integer(e.wrong, 0, 3) ||
     !number(e.deferred) ||
     !Array.isArray(e.picks) ||

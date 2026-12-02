@@ -209,14 +209,40 @@ try {
     await page.getByRole("button", { name: "後で読む" }).click();
     await page.locator("#request").click();
     await page.getByRole("button", { name: "ヒントを見る" }).click();
+    for (const stage of [1, 2, 3]) {
+      if (stage > 1)
+        await page.locator(`button[data-stage="${stage}"]`).click();
+      const panel = page.locator("#hint-stage");
+      await panel
+        .getByRole("heading", { name: new RegExp(`第${stage}段階`) })
+        .waitFor();
+      assert.ok(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth));
+      assert.ok(
+        await page
+          .locator("dialog")
+          .evaluate((el) => el.scrollWidth <= el.clientWidth),
+      );
+      assert.equal(await page.locator("[data-do=answer]").count(), 4);
+    }
+    await page.getByRole("button", { name: "ヒントを閉じる" }).click();
+    assert.equal(await page.locator("#hint-stage").count(), 0);
     await page.locator(`[data-do="answer"][data-index="${q.answer}"]`).click();
     await page.getByText("ヒント・再回答で正解", { exact: true }).waitFor();
     await page.getByRole("button", { name: "王国に戻る" }).click();
     await page.locator("#records").click();
+    await page.locator('[data-filter="hintOutcome"]').selectOption("3");
+    await page
+      .getByText("第3段階のヒントで正解", { exact: false })
+      .last()
+      .waitFor();
     const csvEvent = page.waitForEvent("download");
     await page.getByRole("button", { name: "絞り込み結果をCSV出力" }).click();
     const csv = await readFile(await (await csvEvent).path(), "utf8");
-    assert.ok(csv.startsWith("\ufeff") && csv.includes("ヒント・再回答で正解"));
+    assert.ok(
+      csv.startsWith("\ufeff") &&
+        csv.includes("ヒント・再回答で正解") &&
+        csv.includes("第3段階のヒントで正解"),
+    );
     await page.getByRole("button", { name: "閉じる" }).click();
     await page.locator("#settings").click();
     await page.locator("#import-file").setInputFiles({
@@ -243,6 +269,15 @@ try {
       `[data-do="answer"][data-index="${liveQuestion.answer}"]`,
     );
     assert.equal(await choice.textContent(), "28");
+    await page.getByRole("button", { name: "ヒントを見る" }).click();
+    await page.locator('button[data-stage="2"]').click();
+    await page.locator('button[data-stage="3"]').click();
+    assert.match(
+      await page.locator("#hint-stage").textContent(),
+      /□ − 12 ＝ □/,
+    );
+    if (width === 390)
+      await page.screenshot({ path: "test-results/hints-smartphone.png" });
     await choice.click();
     await page.getByRole("button", { name: "民家の建設を選ぶ" }).click();
     await page.getByText("民家を建てる草原を選択").waitFor();
@@ -278,9 +313,36 @@ try {
     }
     assert.deepEqual(errors, []);
     console.log(
-      `${width}×${height}: 建設、ズーム、JSON、通常・動的依頼、CSV、相対パス、画面幅 OK`,
+      `${width}×${height}: 建設、ズーム、JSON、通常・動的依頼、3段階ヒント、CSV、相対パス、画面幅 OK`,
     );
     await context.close();
+  }
+  for (const [width, height, id, name] of [
+    [1366, 768, "r2-1-1-1", "hints-pc"],
+    [1024, 768, "r2-1-2-1", "hints-tablet"],
+  ]) {
+    const page = await browser.newPage({
+      viewport: { width, height },
+      hasTouch: width === 1024,
+    });
+    const fixture = fresh();
+    fixture.world.seconds = 60;
+    offer(fixture, () => 0);
+    fixture.learning.active.id = id;
+    fixture.savedAt = new Date().toISOString();
+    await page.addInitScript(
+      ({ key, fixture }) => localStorage.setItem(key, JSON.stringify(fixture)),
+      { key, fixture },
+    );
+    await page.goto(url);
+    await page.locator("#request").click();
+    await page.getByRole("button", { name: "ヒントを見る" }).click();
+    await page.locator('button[data-stage="2"]').click();
+    await page
+      .getByRole("heading", { name: "第2段階 考え方の可視化" })
+      .waitFor();
+    await page.screenshot({ path: `test-results/${name}.png` });
+    await page.close();
   }
   const autosavePage = await browser.newPage();
   await autosavePage.clock.install();

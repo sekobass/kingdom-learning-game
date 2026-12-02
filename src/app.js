@@ -26,7 +26,13 @@ let dirty = false,
   autosave = 0,
   toastTimer,
   armyMessage = "";
-const filters = { field: "", difficulty: "", result: "", date: "" };
+const filters = {
+  field: "",
+  difficulty: "",
+  result: "",
+  date: "",
+  hintOutcome: "",
+};
 const map = mountMap(
   $("map"),
   () => ({ world: data.world, placing, selected }),
@@ -432,11 +438,26 @@ document.addEventListener("click", (event) => {
     case "close":
       close();
       break;
-    case "hint":
-      learn.hint(data);
-      commit();
-      ui.questionDialog(data);
+    case "hint": {
+      const stage = Number(button.dataset.stage);
+      const scroll = $("dialog").scrollTop;
+      if (stage > data.learning.active.hints) {
+        learn.hint(data);
+        commit();
+      }
+      ui.questionDialog(data, stage);
+      $("dialog").scrollTop = scroll;
+      $("dialog")
+        .querySelector(`[data-stage="${stage || 1}"]`)
+        ?.focus({ preventScroll: true });
       break;
+    }
+    case "jump-question": {
+      const target = $(button.dataset.target);
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: "start" });
+      break;
+    }
     case "answer": {
       const result = learn.answer(data, i);
       if (result) {
