@@ -94,7 +94,11 @@ try {
       await page.keyboard.press("Enter");
     }
     await page.getByText("民家の建設を始めました。").waitFor();
-    const sample = () => map.evaluate((c) => c.toDataURL());
+    const sample = () =>
+      map.evaluate((c) => {
+        const { a, e, f } = c.getContext("2d").getTransform();
+        return { a, e, f };
+      });
     await page.locator("#pause").click();
     const beforePan = await sample();
     if (width >= 1200) {
@@ -106,10 +110,13 @@ try {
         { steps: 5 },
       );
       await page.mouse.up();
-      await page.waitForFunction(
-        (old) => document.querySelector("#map").toDataURL() !== old,
-        beforePan,
-      );
+      await page.waitForFunction((old) => {
+        const { e, f } = document
+          .querySelector("#map")
+          .getContext("2d")
+          .getTransform();
+        return e !== old.e || f !== old.f;
+      }, beforePan);
     } else {
       await map.scrollIntoViewIfNeeded();
       const area = await map.boundingBox(),
@@ -132,7 +139,9 @@ try {
       await touch("touchMove", 60);
       await touch("touchEnd", 0);
       await page.waitForFunction(
-        (old) => document.querySelector("#map").toDataURL() !== old,
+        (old) =>
+          document.querySelector("#map").getContext("2d").getTransform().a >
+          old.a,
         beforePinch,
       );
       await cdp.detach();
@@ -140,7 +149,9 @@ try {
     const before = await sample();
     await page.getByRole("button", { name: "拡大", exact: true }).click();
     await page.waitForFunction(
-      (old) => document.querySelector("#map").toDataURL() !== old,
+      (old) =>
+        document.querySelector("#map").getContext("2d").getTransform().a >
+        old.a,
       before,
     );
     await page.locator("#settings").click();
@@ -156,13 +167,11 @@ try {
     await page.reload();
     assert.equal(await page.locator("dialog").evaluate((el) => el.open), false);
     await page.locator("#settings").click();
-    await page
-      .locator("#import-file")
-      .setInputFiles({
-        name: "bad.json",
-        mimeType: "application/json",
-        buffer: Buffer.from("invalid"),
-      });
+    await page.locator("#import-file").setInputFiles({
+      name: "bad.json",
+      mimeType: "application/json",
+      buffer: Buffer.from("invalid"),
+    });
     await page.getByText(/読み込めませんでした/).waitFor();
     assert.equal(
       await page.evaluate(
@@ -171,13 +180,11 @@ try {
       ),
       "house",
     );
-    await page
-      .locator("#import-file")
-      .setInputFiles({
-        name: "test.json",
-        mimeType: "application/json",
-        buffer: Buffer.from(JSON.stringify(d)),
-      });
+    await page.locator("#import-file").setInputFiles({
+      name: "test.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(d)),
+    });
     await page.getByText("セーブを読み込みました。").waitFor();
     await page.getByRole("button", { name: "閉じる" }).click();
     await page.locator("#request").click();

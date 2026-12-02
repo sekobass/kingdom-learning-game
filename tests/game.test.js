@@ -91,11 +91,12 @@ test("losing an invasion preserves the settlement and allows rebuilding", () => 
   assert.ok(w.build(world, "barracks", 15, 10));
 });
 test("question IDs, count, choice positions, metadata and hypothetical context", () => {
-  assert.equal(questions.length, 200);
-  assert.equal(new Set(questions.map((q) => q.id)).size, 200);
+  assert.equal(questions.length, 208);
+  assert.equal(new Set(questions.map((q) => q.id)).size, 208);
   for (let lv = 1; lv <= 10; lv++) {
     const list = questions.filter((q) => q.difficulty === lv);
-    assert.equal(list.length, 20);
+    assert.equal(list.length, lv === 7 ? 28 : 20);
+    assert.equal(list.filter((q) => q.condition.stage === 1).length, 20);
     assert.ok(new Set(list.map((q) => q.answer)).size >= 3);
     for (const q of list) {
       assert.equal(new Set(q.options).size, q.options.length, q.id);
@@ -193,7 +194,7 @@ test("offers skip gated or recently shown questions and do not queue another", (
     l.answer(d, q.answer);
     l.dismiss(d);
   }
-  assert.equal(d.learning.history.filter((e) => e.firstSeen).length, 12);
+  assert.equal(d.learning.history.filter((e) => e.firstSeen).length, 20);
   assert.ok(d.learning.history.every((e) => byId[e.id]));
 });
 test("save round-trip keeps timers and invalid imports preserve prior save", () => {

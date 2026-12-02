@@ -1,4 +1,4 @@
-// The twenty dispatches supply different inputs to each level's scenario.
+// Dispatches supply different contexts and inputs to each level’s scenarios.
 // Every scenario is hypothetical so its inventory never conflicts with the save.
 const villages = [
   "楓",
@@ -21,6 +21,14 @@ const villages = [
   "銀杏",
   "麦穂",
   "夕凪",
+  "雪柳",
+  "梅林",
+  "水鏡",
+  "つばき",
+  "茶畑",
+  "藤棚",
+  "明け星",
+  "春風",
 ];
 const supplies = ["小麦", "豆", "りんご", "にんじん", "じゃがいも"];
 const assumptions = (i, body) =>
@@ -156,6 +164,19 @@ function scenario(level, i) {
       ];
     }
     case 7:
+      if (i >= 20) {
+        const boxes = a + b;
+        return [
+          "条件整理・資源配分",
+          "市の係",
+          `朝市で${item}を${boxes}箱売ります。持って行けるのは店1軒、使用料は金貨${n}枚までです。昼には引き払います。甲は${boxes + 1}箱入って朝に開き、料は金貨${n + 1}枚です。乙は${boxes}箱入って朝に開き、料は金貨${n}枚です。丙は${boxes - 1}箱入って朝に開き、料は金貨${n - 1}枚です。丁は${boxes + 1}箱入り、料は金貨${n - 2}枚で、開くのは夕方です。`,
+          "どの店を借りますか？",
+          ["乙の店", "甲の店", "丙の店", "丁の店"],
+          "箱数、朝に使えるか、使用料の3つを確認しよう。",
+          "甲の料金、丙の空き、丁の時刻をそれぞれ確認しよう。",
+          "乙は箱が全部入り、朝に使えて使用料も予算内です。",
+        ];
+      }
       if (i >= 16) {
         const time = b + 3;
         return [
@@ -288,7 +309,7 @@ function scenario(level, i) {
 function labelSet(level, index) {
   if (level === 3) return "赤青緑白";
   if (level === 5) return "東西南北";
-  if (level === 7 && index < 16) return "甲乙丙丁";
+  if (level === 7 && (index < 16 || index >= 20)) return "甲乙丙丁";
   if (level === 8) return index % 2 ? "青赤白" : "北東西";
   if (level === 9 && index % 2 === 0) return "赤青白緑";
   return "";
@@ -304,7 +325,7 @@ function labels(level, index) {
     );
 }
 export const questions = Array.from({ length: 10 }, (_, j) =>
-  villages.map((_, i) => {
+  villages.slice(0, j === 6 ? 28 : 20).map((_, i) => {
     const difficulty = j + 1;
     const [
       field,
