@@ -126,9 +126,9 @@ test("hints, retries, deferral and explanation stay distinct without penalties",
   l.defer(d);
   assert.equal(d.learning.active.deferred, 1);
   assert.equal(l.answer(d, wrong[0]), "retry");
-  assert.equal(d.learning.active.hints, 1);
+  assert.equal(d.learning.active.hints, 0);
   assert.equal(l.answer(d, wrong[1]), "retry");
-  assert.equal(d.learning.active.hints, 2);
+  assert.equal(d.learning.active.hints, 0);
   const resources = [...d.world.resources];
   assert.equal(l.answer(d, wrong[2]), "explained");
   assert.deepEqual(d.world.resources, resources);

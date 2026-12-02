@@ -3,6 +3,12 @@ import { questionFor } from "./live-questions.js";
 import { csv } from "./save.js";
 import { difficulty } from "./learning.js";
 import { goods, buildings } from "./world.js";
+import {
+  hintTitles,
+  outcomeNames,
+  hintOutcome,
+  renderVisualHint,
+} from "./visual-hints.js";
 
 export const $ = (id) => document.getElementById(id);
 export const esc = (value) =>
@@ -41,27 +47,20 @@ export function download(name, data, type) {
 const rate = (n, total) => (total ? Math.round((n / total) * 100) + "%" : "—");
 export const duration = (s) =>
   `${Math.floor(s / 60)}分 ${Math.floor(s % 60)}秒`;
-export function questionDialog(d) {
+export function questionDialog(d, stage = d.learning.active.hints) {
   const a = d.learning.active,
     q = questionFor(a);
-  const focus = [
-    /畑|倉|木材|民家|人口|箱|門|費用|価格|代|締切/,
-    /今日|期限|雨/,
-    /金貨|朝|夕方/,
-    /まで|前に|後|終わ/,
-    /午前|朝|開いて|鍵/,
-    /箱/,
-    /空き|東|夕方/,
-    /先|ません|青/,
-    /右|間|順番/,
-    /午前|昼|まで|箱/,
-  ][q.difficulty - 1];
-  const parts = q.body.split(/(?<=[。！？」])/);
-  const emphasized = parts
-    .map((piece, i) =>
-      i > 0 && focus.test(piece) ? `<mark>${esc(piece)}</mark>` : esc(piece),
-    )
-    .join("");
+  const hints = a.result
+    ? ""
+    : `<section class="question-hints" aria-label="ヒント" id="question-hints" tabindex="-1">
+    <div class="hint-controls">${hintTitles
+      .map((name, i) => {
+        const n = i + 1;
+        return `<button data-do="hint" data-stage="${n}" aria-pressed="${stage === n}" ${n > a.hints + 1 ? "disabled" : ""}>${stage === 0 && n === 1 ? "ヒントを見る" : `${n}. ${name}`}</button>`;
+      })
+      .join("")}</div>
+    ${stage ? renderVisualHint(q, stage, esc) + '<button class="hint-close" data-do="hint" data-stage="0">ヒントを閉じる</button>' : ""}
+  </section>`;
   const scaffold =
     d.learning.guided && q.difficulty === 1 && !a.result
       ? '<p class="feedback">「聞かれていること」と「使う数字や条件」を、それぞれ見つけてから答えよう。</p>'
@@ -81,12 +80,25 @@ export function questionDialog(d) {
   const explanation = a.result
     ? `<div class="feedback"><strong>${a.result === "explained" ? "いっしょに確かめよう" : resultName[a.result]}</strong><p>答えは「${q.options[q.answer]}」</p><p>${q.explanation}</p>${a.bonus ? `<p>報酬 ${a.reward ? goods[q.reward.resource] + " +" + a.reward + "・" : ""}建設短縮・生産と人口増加を${a.bonus}秒間加速</p>` : a.reward ? `<p>報酬 ${goods[q.reward.resource]} +${a.reward}</p>` : ""}</div><button class="primary" data-do="close">王国に戻る</button>${recommendation}`
     : "";
+  const nav =
+    stage && !a.result
+      ? `<nav class="question-nav" aria-label="問題内の移動">
+    <button data-do="jump-question" data-target="question-text">問題文</button>
+    <button data-do="jump-question" data-target="question-hints">ヒント</button>
+    <button data-do="jump-question" data-target="question-options">選択肢</button>
+  </nav>`
+      : "";
   dialog(
     "住民からの依頼",
-    `<small>${q.person} · Lv.${q.difficulty} · ${q.field} · ${q.condition.hypothetical ? "想定の依頼" : "あなたの王国"} · ゲーム一時停止中</small>
- <div class="story">${a.hints === 2 ? emphasized : esc(q.body)}</div><p><strong>${q.prompt}</strong></p>
- ${scaffold}${a.hints && !a.result ? `<div class="feedback">${a.hints === 1 ? q.hint1 : q.hint2}</div>` : ""}
- ${a.result ? explanation : `<div class="options">${q.options.map((op, i) => `<button data-do="answer" data-index="${i}" ${a.picks.includes(i) ? "disabled" : ""}>${op}</button>`).join("")}</div><button data-do="hint" ${a.hints >= 2 ? "disabled" : ""}>ヒントを見る</button>`}`,
+    `<div class="question-view${stage && !a.result ? " is-expanded" : ""}">
+    <section id="question-text" tabindex="-1">
+      <small>${q.person} · Lv.${q.difficulty} · ${q.field} · ${q.condition.hypothetical ? "想定の依頼" : "あなたの王国"} · ゲーム一時停止中</small>
+      <div class="story">${esc(q.body)}</div><p><strong>${esc(q.prompt)}</strong></p>
+      ${scaffold}${a.wrong && !a.result ? '<p class="feedback" role="status">もう一度考えてみましょう。必要に応じてヒントを開けます。</p>' : ""}
+    </section>
+    ${hints}
+    ${a.result ? explanation : `<div id="question-options" tabindex="-1" class="options${q.options.every((op) => /^\d+$/.test(op)) ? " numeric-options" : ""}" aria-label="選択肢">${q.options.map((op, i) => `<button data-do="answer" data-index="${i}" ${a.picks.includes(i) ? "disabled" : ""}>${esc(op)}</button>`).join("")}</div>`}
+    ${nav}</div>`,
     a.result ? "閉じる" : "後で読む",
   );
 }
@@ -107,7 +119,10 @@ const fields = [
 ];
 export function filtered(d, filters) {
   return d.learning.history.filter((e) =>
-    Object.entries(filters).every(([k, v]) => !v || String(e[k]) === v),
+    Object.entries(filters).every(
+      ([k, v]) =>
+        !v || String(k === "hintOutcome" ? hintOutcome(e) : e[k]) === v,
+    ),
   );
 }
 const count = (entries, outcome) =>
@@ -161,6 +176,7 @@ export function recordsDialog(d, filters) {
  <label>分野<select data-filter="field">${options([["", "すべて"], ...fields.map((f) => [f, f])], filters.field)}</select></label>
  <label>難易度<select data-filter="difficulty">${options([["", "すべて"], ...levels], filters.difficulty)}</select></label>
  <label>結果<select data-filter="result">${options([["", "すべて"], ...Object.entries(resultName)], filters.result)}</select></label>
+ <label>ヒント別の結果<select data-filter="hintOutcome">${options([["", "すべて"], ...Object.entries(outcomeNames)], filters.hintOutcome)}</select></label>
  <label>日付<input type="date" data-filter="date" value="${esc(filters.date)}"></label>
  <button data-do="csv">絞り込み結果をCSV出力</button>
  <div class="scroll-table"><table><thead><tr><th>日付・難易度</th><th>回答と解説</th><th>時間・回数</th></tr></thead><tbody>${filtered(
@@ -171,7 +187,7 @@ export function recordsDialog(d, filters) {
    .reverse()
    .map((e) => {
      const q = questionFor(e);
-     return `<tr><td>${e.date}<br>Lv.${e.difficulty}</td><td><details><summary>${q.field} · ${resultName[e.result]}</summary>${q.body}<br>${q.prompt}<br>選んだ答え ${e.picks.map((i) => q.options[i]).join(" → ")}<br>正解 ${q.options[q.answer]}<br>${q.explanation}</details></td><td>${duration(e.seconds)}<br>ヒント ${e.hints} ／ 不正解 ${e.wrong} ／ 後回し ${e.deferred}</td></tr>`;
+     return `<tr><td>${e.date}<br>Lv.${e.difficulty}</td><td><details><summary>${q.field} · ${outcomeNames[hintOutcome(e)]}</summary>${q.body}<br>${q.prompt}<br>選んだ答え ${e.picks.map((i) => q.options[i]).join(" → ")}<br>正解 ${q.options[q.answer]}<br>${q.explanation}</details></td><td>${duration(e.seconds)}<br>ヒント ${e.hints ? "第" + e.hints + "段階" : "なし"} ／ 不正解 ${e.wrong} ／ 後回し ${e.deferred}</td></tr>`;
    })
    .join("")}</tbody></table></div>
  <h3>保護者向け設定</h3><label><input type="checkbox" data-setting="auto" ${s.auto ? "checked" : ""}>難易度を自動調整</label>
@@ -202,6 +218,7 @@ export function recordsCsv(d, filters) {
       e.difficulty,
       q.field,
       resultName[e.result],
+      outcomeNames[hintOutcome(e)],
       Math.round(e.seconds),
       e.hints,
       e.wrong,
@@ -222,6 +239,7 @@ export function recordsCsv(d, filters) {
         "難易度",
         "分野",
         "結果",
+        "ヒント別の結果",
         "回答秒数",
         "ヒント",
         "不正解",

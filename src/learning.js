@@ -4,6 +4,7 @@ export const firstRequest = 60;
 export const defaultFrequency = 120;
 export const frequencies = [0, 60, 120, 180, 240, 300];
 import { add } from "./world.js";
+import { maxHintStage } from "./visual-hints.js";
 
 export const settingsDefault = () => ({
   auto: true,
@@ -98,7 +99,8 @@ export function setFrequency(d, value) {
 }
 export function hint(d) {
   const entry = d.learning.active;
-  if (entry && !entry.result) entry.hints = Math.min(2, entry.hints + 1);
+  if (entry && !entry.result)
+    entry.hints = Math.min(maxHintStage, entry.hints + 1);
 }
 export function defer(d) {
   const entry = d.learning.active;
@@ -135,10 +137,7 @@ export function answer(d, index) {
   entry.picks.push(index);
   if (index !== q.answer) {
     entry.wrong++;
-    if (entry.wrong < 3) {
-      entry.hints = Math.max(entry.hints, entry.wrong);
-      return "retry";
-    }
+    if (entry.wrong < 3) return "retry";
   }
   entry.result =
     index === q.answer

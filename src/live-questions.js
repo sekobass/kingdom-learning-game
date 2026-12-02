@@ -1,5 +1,14 @@
 import { buildings, metrics } from "./world.js";
 import { byId, questions, reward } from "./questions.js";
+import {
+  bars,
+  groups,
+  quantity,
+  table,
+  flow,
+  math,
+  reason,
+} from "./hint-plans.js";
 
 export const liveId = /^live-[1-9]\d*$/;
 const liveKinds = ["wood", "housing", "food", "plans", "defense"];
@@ -65,7 +74,16 @@ export function snapshot(world, level, slot) {
   };
 }
 
-function arithmetic(body, prompt, answer, wrong, reason, hint, suggestion) {
+function arithmetic(
+  body,
+  prompt,
+  answer,
+  wrong,
+  reason,
+  hint,
+  suggestion,
+  visual,
+) {
   const answers = [
     ...new Set(
       [answer, ...wrong].filter((x) => Number.isSafeInteger(x) && x >= 0),
@@ -81,6 +99,7 @@ function arithmetic(body, prompt, answer, wrong, reason, hint, suggestion) {
     reason,
     hint,
     suggestion,
+    visual,
   };
 }
 const rest = (stock, cost) => Math.max(0, cost - stock);
@@ -100,6 +119,23 @@ function readSnapshot(s) {
       `必要な木材は${houses}×${cost}＋${reserve}＝${needed}。手持ちと比べると不足は${missing}です。`,
       "建設費と残す分を合わせ、今ある木材を差し引こう。",
       "house",
+      math(
+        [
+          ["今の木材", s.wood],
+          ["民家の数", houses + "軒"],
+          ["民家1軒の木材", cost],
+          ["工事後に残す木材", reserve],
+        ],
+        groups(houses, cost, ""),
+        [
+          "民家の費用と、工事後に残す分を合わせます。",
+          `${houses} × ${cost} ＋ ${reserve} ＝ □`,
+        ],
+        [
+          "手持ちの木材を引きます。手持ちで足りる場合、追加はありません。",
+          `□ − ${s.wood} ＝ □`,
+        ],
+      ),
     );
   }
   if (s.kind === "housing") {
@@ -115,6 +151,29 @@ function readSnapshot(s) {
       `受け入れ後は${target}人。今の上限との差は${gap}人分で、5人ずつ増やすと${houses}軒必要です。`,
       "今の空きも使い、5人未満の不足にも1軒を数えよう。",
       "house",
+      math(
+        quantity(
+          "人",
+          ["今の人口", s.pop],
+          ["いま住める上限", s.cap],
+          ["受け入れる人数", arrival],
+          ["1軒で増える人数", 5],
+        ),
+        flow(
+          `今 ${s.pop}人`,
+          `${arrival}人が加わる`,
+          "受け入れ後 □人",
+          `上限 ${s.cap}人と比べる`,
+        ),
+        [
+          "いま住める人数を引いて、不足を求めます。足りていれば不足はありません。",
+          `${s.pop} ＋ ${arrival} − ${s.cap} ＝ □（人）`,
+        ],
+        [
+          "1軒の人数でグループにします。余りの人数がいればもう1軒に数えます。",
+          `□ ÷ 5 ＝ □ あまり □`,
+        ],
+      ),
     );
   }
   if (s.kind === "food") {
@@ -131,6 +190,31 @@ function readSnapshot(s) {
       `今の差は1回に${surplus}。1回分の生産を少なくとも${minimum}増やす必要があるので、畑は${farms}つです。`,
       "生産と消費の差を出してから、必要な増加量を5秒ごとに考えよう。",
       "farm",
+      math(
+        [
+          ["今の食料", s.food],
+          ["5秒ごとの基本生産", s.income],
+          ["5秒ごとの消費", s.upkeep],
+          ["畑1つの生産", "5秒に10"],
+          ["生産の回数", pulses + "回"],
+          ["目標の食料", target],
+        ],
+        bars("", [
+          ["現在", s.food],
+          ["目標", target],
+          ["1回の基本生産", s.income],
+          ["1回の消費", s.upkeep],
+        ]),
+        ["現在の食料と目標の差を調べます。", `${target} − ${s.food} ＝ □`],
+        [
+          "目標までの差を生産回数で考えます。割り切れなければ1回分を切り上げます。",
+          `□ ÷ ${pulses} ＝ □ あまり □`,
+        ],
+        [
+          "基本生産と消費を考えた後、畑1つ分の生産を使って必要な畑の数を考えます。",
+          `□ − （${s.income} − ${s.upkeep}） ＝ □、□ ÷ 10 ＝ □ あまり □`,
+        ],
+      ),
     );
   }
   if (s.kind === "defense") {
@@ -145,6 +229,18 @@ function readSnapshot(s) {
         : `${s.ready}人は敵の${s.threat}人より少ないので本陣へ退きます。`,
       hint: "動ける人数と敵の人数を先に比べましょう。",
       suggestion: hold ? "east" : "retreat",
+      visual: reason(
+        quantity(
+          "人",
+          ["友軍全体", s.army],
+          ["すぐ動ける友軍", s.ready],
+          ["東から接近する敵", s.threat],
+        ),
+        { type: "direction", ready: s.ready, threat: s.threat },
+        "友軍全体ではなく、すぐ動ける人を数えます。",
+        "敵以上なら接近方向へ集合、少なければ本陣に退く決まりを使います。",
+        "東西南北を確かめ、選択肢から指示を選びます。",
+      ),
     };
   }
   const units = 2 + more + (s.variant % 3);
@@ -167,6 +263,21 @@ function readSnapshot(s) {
     reason: `在庫との差は${plans.map(([name, , total]) => `${name}${Math.abs(total - s.wood)}`).join("、")}です。決まりに沿うと${choice}です。`,
     hint: "足りない場合も余る場合も、在庫と総額の差を数字で比べよう。",
     suggestion: closest[1],
+    visual: math(
+      [
+        ["木材の在庫", s.wood],
+        ...plans.map(([name, , total]) => [name + "の総額", total]),
+      ],
+      bars("", [
+        ["在庫", s.wood],
+        ...plans.map(([name, , total]) => [name, total]),
+      ]),
+      ...plans.map(([name, , total]) => [
+        name + "と在庫の差。多い方から少ない方を引きます。",
+        `差（${s.wood}、${total}） ＝ □`,
+      ]),
+      ["差が一番小さい計画を探し、同じ差なら総額を比べます。"],
+    ),
   };
 }
 
@@ -192,6 +303,7 @@ export function questionFor(entry) {
     hint1: q.hint,
     hint2: q.hint + " 記録の数値と条件を一つずつ確かめよう。",
     suggestion: q.suggestion,
+    visual: q.visual,
     reward: {
       ...reward,
       resource: s.kind === "food" ? 2 : s.kind === "defense" ? 3 : 0,
