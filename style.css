@@ -851,3 +851,24 @@ th {
     display: none;
   }
 }
+
+/* Persistent advice stays in normal document flow; never covers the map. */
+.guidance { margin-top: 13px; overflow-wrap: anywhere; min-width: 0; }
+.guidance h2 { margin-bottom: 10px; }
+.guidance h3 { font-size: 0.95rem; margin: 0 0 6px; }
+.guidance p, .guidance li { font-size: 0.95rem; line-height: 1.65; }
+.guide-next { padding: 12px; border: 1px solid #c6cdb2; background: #f0f1e3; border-radius: 9px; }
+.guidance button { margin: 6px 0 0; max-width: 100%; white-space: normal; }
+.guide-details { margin-top: 12px; }
+.guidance summary { cursor: pointer; font-weight: 700; padding: 7px 0; }
+#guide-more p { margin: 8px 0 0; }
+#guide-reference { display: grid; grid-template-columns: minmax(64px, 1fr) minmax(0, 3fr); gap: 6px 10px; font-size: .9rem; }
+#guide-reference dt { font-weight: 700; }
+#guide-reference dd { margin: 0; }
+.guide-operation { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+.guide-operation ul { padding-left: 1.4em; margin: 6px 0; }
+.operation-error { color: #963823; }
+.operation-table { border-collapse: collapse; width: 100%; font-size: .9rem; table-layout: fixed; margin: 8px 0; }
+.operation-table th, .operation-table td { text-align: center; border: 1px solid var(--line); padding: 6px 3px; overflow-wrap: anywhere; }
+.operation-table thead { background: #ede8d7; }
+.operation-table td:last-child { color: #963823; font-weight: 700; }
