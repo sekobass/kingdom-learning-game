@@ -1,0 +1,419 @@
+export const goods = ["木材", "石材", "食料", "金貨"];
+// Name, stage, cost in resource order, seconds, player-facing effect.
+export const buildings = {
+  house: ["民家", 1, [20, 0, 0, 0], 8, "人口上限 +5"],
+  farm: ["畑", 1, [18, 0, 0, 0], 10, "食料を生産"],
+  wood: ["木こり小屋", 1, [12, 0, 0, 0], 8, "木材を生産"],
+  well: ["井戸", 2, [15, 12, 0, 0], 10, "満足度 +8"],
+  stone: ["採石場", 2, [22, 0, 0, 0], 12, "石材を生産"],
+  store: ["倉庫", 3, [28, 14, 0, 0], 14, "保管上限 +100"],
+  bakery: ["パン屋", 3, [25, 12, 0, 5], 14, "食料を生産"],
+  market: ["市場", 4, [32, 20, 0, 0], 15, "金貨の生産・交易"],
+  school: ["学校", 5, [35, 20, 0, 12], 17, "満足度 +10"],
+  decor: ["花壇", 5, [12, 6, 0, 4], 8, "景観と満足度 +3"],
+  castle: ["城", 6, [55, 55, 0, 25], 25, "王国の中心・満足度 +5"],
+  barracks: ["兵舎", 6, [35, 25, 0, 15], 18, "兵士の育成"],
+  wall: ["城壁", 7, [10, 28, 0, 0], 10, "防御力を増加"],
+  tower: ["見張り塔", 7, [20, 25, 0, 8], 14, "侵攻の予告を延長"],
+  smith: ["鍛冶屋", 8, [35, 30, 0, 25], 18, "兵士の攻撃力を増加"],
+  hospital: ["病院", 9, [42, 35, 0, 30], 20, "満足度 +8・兵士の回復を促進"],
+};
+export const stages = [
+  "小さな集落",
+  "開拓村",
+  "農業の村",
+  "商業の村",
+  "小さな町",
+  "城下町",
+  "城塞都市",
+  "地方王国",
+  "大王国",
+  "繁栄する王国",
+];
+// HP, attack, armor, tiles per second, range, food, gold, training seconds.
+export const units = {
+  歩兵: [38, 8, 3, 1.35, 1, 12, 9, 6],
+  弓兵: [26, 9, 1, 1.25, 3.3, 10, 12, 8],
+  槍兵: [34, 8, 3, 1.2, 1.2, 12, 10, 7],
+  騎兵: [42, 11, 2, 2, 1, 17, 17, 10],
+};
+export const counters = {
+  歩兵: "槍兵",
+  弓兵: "歩兵",
+  槍兵: "騎兵",
+  騎兵: "弓兵",
+};
+export const complete = (s, k) =>
+  s.buildings.filter((b) => b.kind === k && (!b.remaining || b.upgrading));
+export const level = (s, k) => complete(s, k).reduce((n, b) => n + b.level, 0);
+export const size = (s) => ({ w: 25 + (s.stage - 1) * 2, h: 17 + s.stage - 1 });
+export function terrain(x, y) {
+  const river = 3 + Math.round(Math.sin(y * 0.35) * 1.4);
+  if (x === river || x === river - 1) return y === 8 ? "road" : "water";
+  if (y === 8 || (x === 12 && y >= 5 && y <= 13)) return "road";
+  if ((y < 4 && x > 18) || (x > 28 && y < 7) || (x > 35 && y > 17))
+    return "mountain";
+  if (
+    (y < 6 && x >= 5 && x <= 10) ||
+    (x > 19 && y > 9 && y < 15) ||
+    (x < 8 && y > 12)
+  )
+    return "forest";
+  return "grass";
+}
+export function createWorld() {
+  return {
+    stage: 1,
+    ended: false,
+    pop: 4,
+    happy: 75,
+    resources: [66, 28, 42, 14],
+    seconds: 0,
+    pulse: 0,
+    growth: 0,
+    harvest: 0,
+    buildings: [],
+    army: [],
+    training: [],
+    enemies: [],
+    wave: 0,
+    wins: 0,
+    raidIn: 45,
+    warning: 0,
+    cooldown: 0,
+    command: { mode: "defend", x: 13, y: 9 },
+    boost: 0,
+    bonus: 0,
+    discount: 0,
+  };
+}
+export function metrics(s) {
+  const cap = 4 + level(s, "house") * 5;
+  const storage = 120 + level(s, "store") * 100;
+  const production = [
+    level(s, "wood") * 8,
+    level(s, "stone") * 7,
+    level(s, "farm") * 10 + level(s, "bakery") * 13,
+    level(s, "market") * 8,
+  ];
+  const upkeep = Math.ceil(s.pop / 3) + s.army.length;
+  return {
+    cap,
+    storage,
+    production,
+    upkeep,
+    defense: level(s, "wall") * 4 + level(s, "tower") * 2,
+  };
+}
+export function add(s, index, amount) {
+  s.resources[index] = Math.min(
+    metrics(s).storage,
+    Math.max(0, s.resources[index] + amount),
+  );
+}
+export const upgradeCost = (b) =>
+  buildings[b.kind][2].map(
+    (n, i) =>
+      Math.ceil(n * (0.65 + b.level * 0.45)) + (i === 3 ? b.level * 3 : 0),
+  );
+export const canPay = (s, cost) => cost.every((n, i) => s.resources[i] >= n);
+function pay(s, cost) {
+  cost.forEach((n, i) => (s.resources[i] -= n));
+}
+export function canPlace(s, kind, x, y) {
+  const { w, h } = size(s);
+  return Boolean(
+    buildings[kind] &&
+    s.stage >= buildings[kind][1] &&
+    Number.isInteger(x) &&
+    Number.isInteger(y) &&
+    x >= 0 &&
+    y >= 0 &&
+    x < w &&
+    y < h &&
+    terrain(x, y) === "grass" &&
+    !s.buildings.some((b) => b.x === x && b.y === y),
+  );
+}
+export function build(s, kind, x, y) {
+  if (!canPlace(s, kind, x, y) || !canPay(s, buildings[kind][2])) return false;
+  const [, , cost, time] = buildings[kind];
+  pay(s, cost);
+  s.buildings.push({
+    kind,
+    x,
+    y,
+    level: 1,
+    remaining: Math.max(2, time - s.discount),
+    upgrading: false,
+  });
+  s.discount = 0;
+  return true;
+}
+export function upgrade(s, b) {
+  if (
+    !b ||
+    !s.buildings.includes(b) ||
+    s.stage < 5 ||
+    b.remaining ||
+    b.level >= 3 ||
+    !canPay(s, upgradeCost(b))
+  )
+    return false;
+  pay(s, upgradeCost(b));
+  b.remaining = buildings[b.kind][3] + b.level * 4;
+  b.upgrading = true;
+  return true;
+}
+export function gather(s, i) {
+  if (!Number.isInteger(i) || i < 0 || i > 3 || s.cooldown > 0) return false;
+  add(s, i, [8, 7, 10, 5][i]);
+  s.cooldown = 0.65;
+  return true;
+}
+export function trade(s, i, buy) {
+  if (!level(s, "market") || i < 0 || i > 2) return false;
+  const lot = s.stage >= 8 ? 16 : 8,
+    total = buy ? lot : lot / 2,
+    to = buy ? i : 3,
+    from = buy ? 3 : i,
+    cost = buy ? total : lot;
+  if (s.resources[from] < cost || s.resources[to] + total > metrics(s).storage)
+    return false;
+  add(s, from, -cost);
+  add(s, to, total);
+  return true;
+}
+export function train(s, type) {
+  const u = units[type];
+  if (
+    !Object.hasOwn(units, type) ||
+    !level(s, "barracks") ||
+    s.army.length + s.training.length >= s.pop ||
+    !canPay(s, [0, 0, u[5], u[6]])
+  )
+    return false;
+  pay(s, [0, 0, u[5], u[6]]);
+  s.training.push({ type, remaining: u[7] });
+  return true;
+}
+function fighter(type, x, y) {
+  return { type, x, y, hp: units[type][0], hit: 0 };
+}
+function move(a, x, y, max) {
+  const d = Math.hypot(x - a.x, y - a.y);
+  if (d > 0) {
+    const t = Math.min(max / d, 1);
+    a.x += (x - a.x) * t;
+    a.y += (y - a.y) * t;
+  }
+}
+function fight(s, dt) {
+  const home = [13, 9];
+  const command = s.command;
+  const m = metrics(s);
+  for (const [allies, opponents, friendly] of [
+    [s.army, s.enemies, true],
+    [s.enemies, s.army, false],
+  ]) {
+    for (const a of allies) {
+      if (a.hp <= 0) continue;
+      const [, power, , speed, range] = units[a.type];
+      a.hit = Math.max(0, a.hit - dt);
+      const nearest = opponents
+        .filter((b) => b.hp > 0)
+        .reduce(
+          (best, b) =>
+            !best ||
+            Math.hypot(a.x - b.x, a.y - b.y) <
+              Math.hypot(a.x - best.x, a.y - best.y)
+              ? b
+              : best,
+          null,
+        );
+      const point = friendly ? [command.x, command.y] : home;
+      const dist = nearest
+        ? Math.hypot(a.x - nearest.x, a.y - nearest.y)
+        : Infinity;
+      if (friendly && command.mode === "retreat") {
+        move(a, ...home, dt * speed);
+        continue;
+      }
+      if (nearest && dist <= range) {
+        if (a.hit === 0) {
+          const attack =
+            power +
+            (friendly ? level(s, "smith") * 2 : 0) +
+            (counters[a.type] === nearest.type ? 4 : 0);
+          nearest.hp -= Math.max(
+            1,
+            attack -
+              units[nearest.type][2] -
+              (friendly ? 0 : Math.min(5, m.defense / 2)),
+          );
+          a.hit = 0.9;
+        }
+      } else if (
+        nearest &&
+        (!friendly ||
+          command.mode === "attack" ||
+          (command.mode === "defend" &&
+            (dist < 3.5 ||
+              (Math.hypot(a.x - point[0], a.y - point[1]) < 1 &&
+                Math.hypot(nearest.x - point[0], nearest.y - point[1]) < 4))))
+      ) {
+        move(a, nearest.x, nearest.y, dt * speed);
+      } else move(a, ...point, dt * speed);
+    }
+  }
+  s.army = s.army.filter((a) => a.hp > 0);
+  if (s.enemies.length) {
+    s.enemies = s.enemies.filter((a) => a.hp > 0);
+    if (!s.enemies.length) {
+      s.wins++;
+      s.raidIn = 72;
+      add(s, 3, 24);
+    } else if (
+      s.enemies.some((a) => Math.hypot(a.x - home[0], a.y - home[1]) < 0.6)
+    ) {
+      s.enemies = [];
+      s.raidIn = 75;
+      s.resources.forEach((n, i) =>
+        add(s, i, -Math.min(10, Math.floor(n * 0.12))),
+      );
+      s.happy = Math.max(20, s.happy - 8);
+    }
+  } else {
+    for (const a of s.army)
+      a.hp = Math.min(
+        units[a.type][0],
+        a.hp + dt * (0.55 + level(s, "hospital")),
+      );
+    if (s.stage >= 6) {
+      if (s.warning > 0) {
+        s.warning = Math.max(0, s.warning - dt);
+        if (s.warning === 0) {
+          const { w } = size(s);
+          const count = Math.min(6, 2 + Math.floor((s.stage - 6) / 2));
+          s.enemies = Array.from({ length: count }, (_, i) =>
+            fighter(
+              (s.wave % 2
+                ? ["歩兵", "弓兵", "騎兵"]
+                : ["槍兵", "弓兵", "歩兵"])[i % 3],
+              w - 1 - i * 0.8,
+              8 + i * 0.5,
+            ),
+          );
+          s.wave++;
+        }
+      } else {
+        s.raidIn -= dt;
+        if (s.raidIn <= 0) s.warning = 18 + level(s, "tower") * 8;
+      }
+    }
+  }
+}
+export function tick(s, dt) {
+  s.seconds += dt;
+  s.cooldown = Math.max(0, s.cooldown - dt);
+  for (const b of s.buildings) {
+    if (!b.remaining) continue;
+    b.remaining = Math.max(0, b.remaining - dt);
+    if (!b.remaining && b.upgrading) {
+      b.level++;
+      b.upgrading = false;
+    }
+  }
+  for (const t of s.training) {
+    t.remaining -= dt;
+    if (t.remaining <= 0) s.army.push(fighter(t.type, 13, 9));
+  }
+  s.training = s.training.filter((t) => t.remaining > 0);
+  fight(s, dt);
+  s.pulse += dt;
+  if (s.pulse < 5) return;
+  s.pulse -= 5;
+  const m = metrics(s);
+  const multiplier = s.boost > 0 ? 1.5 : 1;
+  s.harvest += Math.floor(m.production[2] * multiplier);
+  m.production.forEach((p, i) =>
+    add(
+      s,
+      i,
+      Math.floor(p * multiplier) - (i === 2 ? m.upkeep : 0),
+    ),
+  );
+  s.boost = Math.max(0, s.boost - 5);
+  s.bonus = Math.max(0, s.bonus - 5);
+  s.happy = Math.min(
+    100,
+    Math.max(
+      15,
+      65 +
+        (s.resources[2] > m.upkeep * 2 ? 12 : -24) +
+        (m.cap > s.pop ? 5 : -5) +
+        level(s, "well") * 8 +
+        level(s, "school") * 10 +
+        level(s, "hospital") * 8 +
+        level(s, "decor") * 3 +
+        level(s, "castle") * 5 +
+        Math.min(8, m.defense) +
+        (s.enemies.length ? -12 : 0) +
+        (s.bonus ? 8 : 0),
+    ),
+  );
+  if (s.pop < m.cap && s.resources[2] > m.upkeep * 2 && s.happy >= 55) {
+    s.growth += 5;
+    if (s.growth >= 25) {
+      s.pop++;
+      s.growth = 0;
+    }
+  }
+}
+export function goals(s) {
+  const m = metrics(s);
+  const facility = (key, n = 1) => [
+    buildings[key][0] + "の合計レベル",
+    level(s, key),
+    n,
+  ];
+  const population = (n) => ["人口", s.pop, n];
+  const food = (n) => ["食料生産 / 5秒", m.production[2], n];
+  const troops = (n) => ["兵士", s.army.length, n];
+  const victories = (n) => ["侵攻の撃退", s.wins, n];
+  return [
+    [
+      facility("house"),
+      facility("farm"),
+      facility("wood"),
+      population(8),
+      ["食料の累計収穫", s.harvest, 580],
+    ],
+    [population(12), facility("well"), facility("stone")],
+    [population(15), facility("store"), food(25)],
+    [facility("market"), ["金貨", s.resources[3], 80], population(18)],
+    [
+      facility("school"),
+      facility("decor"),
+      ["レベル2以上の施設", s.buildings.filter((b) => b.level >= 2).length, 2],
+    ],
+    [facility("castle"), facility("barracks"), troops(6)],
+    [facility("wall", 2), facility("tower"), victories(1)],
+    [facility("smith"), troops(8), victories(2)],
+    [facility("hospital"), population(27), food(60)],
+    [
+      population(32),
+      food(80),
+      ["満足度", s.happy, 95],
+      ["防御力", m.defense, 20],
+      victories(4),
+    ],
+  ][s.stage - 1];
+}
+export function advance(s) {
+  if (s.ended || goals(s).some(([, v, n]) => v < n)) return false;
+  if (s.stage === 10) s.ended = true;
+  else s.stage++;
+  [30, 25, 35, 20].forEach((n, i) => add(s, i, n));
+  return true;
+}

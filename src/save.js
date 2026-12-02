@@ -1,0 +1,168 @@
+import { buildings, createWorld, units, size } from "./world.js";
+import { byId } from "./questions.js";
+import { newLearning, settingsDefault } from "./learning.js";
+
+export const key = "kingdom-learning-game-v1";
+export const fresh = () => ({
+  version: 1,
+  savedAt: null,
+  world: createWorld(),
+  learning: newLearning(),
+  settings: settingsDefault(),
+  claimed: [],
+  completed: [],
+});
+const object = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
+const number = (x, min = 0, max = 1e12) =>
+  Number.isFinite(x) && x >= min && x <= max;
+const integer = (x, min, max) => Number.isInteger(x) && number(x, min, max);
+const boolean = (x) => typeof x === "boolean";
+const matches = (target, defaults) =>
+  object(target) &&
+  Object.entries(defaults).every(([k, v]) =>
+    Array.isArray(v)
+      ? Array.isArray(target[k])
+      : typeof v === "number"
+        ? number(target[k])
+        : typeof v === "boolean"
+          ? boolean(target[k])
+          : typeof v === "string"
+            ? typeof target[k] === "string"
+            : true,
+  );
+const qid = (id) => typeof id === "string" && Object.hasOwn(byId, id);
+function entryValid(e, history = false) {
+  if (
+    !object(e) ||
+    !qid(e.id) ||
+    typeof e.date !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(e.date) ||
+    !number(e.seconds) ||
+    !integer(e.hints, 0, 2) ||
+    !integer(e.wrong, 0, 3) ||
+    !number(e.deferred) ||
+    !Array.isArray(e.picks) ||
+    !e.picks.every((i) => integer(i, 0, byId[e.id].options.length - 1))
+  )
+    return false;
+  return (
+    (!history && !e.result) ||
+    (["first", "assisted", "explained"].includes(e.result) &&
+      e.difficulty === byId[e.id].difficulty &&
+      e.field === byId[e.id].field &&
+      boolean(e.firstSeen) &&
+      number(e.reward))
+  );
+}
+export function decode(raw) {
+  const d = JSON.parse(raw);
+  if (!object(d) || d.version !== 1)
+    throw Error("このバージョンのセーブには対応していません。");
+  const { world: w, learning: l, settings: s } = d;
+  const base = createWorld();
+  const validWorld =
+    matches(w, { ...base, raidIn: 0 }) &&
+    integer(w.stage, 1, 10) &&
+    integer(w.pop, 1, 10000) &&
+    number(w.happy, 0, 100) &&
+    number(w.raidIn, -1) &&
+    w.resources.length === 4 &&
+    w.resources.every((n) => number(n)) &&
+    w.buildings.every(
+      (b) =>
+        object(b) &&
+        Object.hasOwn(buildings, b.kind) &&
+        integer(b.x, 0, size(w).w - 1) &&
+        integer(b.y, 0, size(w).h - 1) &&
+        integer(b.level, 1, 3) &&
+        number(b.remaining) &&
+        boolean(b.upgrading),
+    ) &&
+    [w.army, w.enemies].every((a) =>
+      a.every(
+        (u) =>
+          object(u) &&
+          Object.hasOwn(units, u.type) &&
+          number(u.x, -5) &&
+          number(u.y, -5) &&
+          number(u.hp) &&
+          number(u.hit),
+      ),
+    ) &&
+    w.training.every(
+      (u) => object(u) && Object.hasOwn(units, u.type) && number(u.remaining),
+    ) &&
+    object(w.command) &&
+    ["defend", "move", "attack", "retreat"].includes(w.command.mode) &&
+    number(w.command.x) &&
+    number(w.command.y);
+  const validLearning =
+    matches(l, newLearning()) &&
+    integer(l.difficulty, 1, 10) &&
+    [l.shown, l.evaluated].every((list) => list.every(qid)) &&
+    l.history.every((e) => entryValid(e, true)) &&
+    (l.active === null || entryValid(l.active)) &&
+    object(l.days) &&
+    Object.values(l.days).every(
+      (r) => object(r) && number(r.seconds) && number(r.shown),
+    );
+  const validSettings =
+    matches(s, settingsDefault()) &&
+    integer(s.fixed, 1, 10) &&
+    integer(s.max, 1, 10) &&
+    [0, 180, 240, 300, 480].includes(s.frequency) &&
+    /^\d{0,8}$/.test(s.pin);
+  if (
+    !validWorld ||
+    !validLearning ||
+    !validSettings ||
+    !Array.isArray(d.claimed) ||
+    !d.claimed.every(qid) ||
+    !Array.isArray(d.completed) ||
+    !d.completed.every(qid) ||
+    !(
+      d.savedAt === null ||
+      (typeof d.savedAt === "string" && Number.isFinite(Date.parse(d.savedAt)))
+    )
+  )
+    throw Error("セーブデータの内容を確認できません。");
+  return d;
+}
+export function persist(d, storage) {
+  const savedAt = new Date().toISOString();
+  storage.setItem(key, JSON.stringify({ ...d, savedAt }));
+  d.savedAt = savedAt;
+}
+export function importSave(current, raw, storage) {
+  const d = decode(raw);
+  d.claimed = [...new Set([...current.claimed, ...d.claimed])];
+  d.completed = [...new Set([...current.completed, ...d.completed])];
+  persist(d, storage);
+  return d;
+}
+export function reset(d, mode) {
+  if (mode === "all") return fresh();
+  if (mode === "world")
+    return {
+      ...d,
+      world: createWorld(),
+      learning: { ...d.learning, next: 240 },
+    };
+  return {
+    ...d,
+    completed: [],
+    learning: { ...newLearning(), next: d.world.seconds + 240 },
+  };
+}
+export function csv(rows) {
+  return (
+    "\ufeff" +
+    rows
+      .map((row) =>
+        row
+          .map((value) => '"' + String(value ?? "").replaceAll('"', '""') + '"')
+          .join(","),
+      )
+      .join("\r\n")
+  );
+}
