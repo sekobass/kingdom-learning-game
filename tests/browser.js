@@ -226,6 +226,10 @@ try {
     }
     await page.getByRole("button", { name: "ヒントを閉じる" }).click();
     assert.equal(await page.locator("#hint-stage").count(), 0);
+    await page
+      .locator(`[data-do="answer"][data-index="${(q.answer + 1) % 4}"]`)
+      .click();
+    assert.equal(await page.locator("#hint-stage").count(), 0);
     await page.locator(`[data-do="answer"][data-index="${q.answer}"]`).click();
     await page.getByText("ヒント・再回答で正解", { exact: true }).waitFor();
     await page.getByRole("button", { name: "王国に戻る" }).click();
@@ -276,8 +280,19 @@ try {
       await page.locator("#hint-stage").textContent(),
       /□ − 12 ＝ □/,
     );
-    if (width === 390)
+    if (width === 390) {
       await page.screenshot({ path: "test-results/hints-smartphone.png" });
+      await page.getByRole("button", { name: "選択肢", exact: true }).click();
+      assert.equal(
+        await page.evaluate(() => document.activeElement.id),
+        "question-options",
+      );
+      await page.getByRole("button", { name: "問題文", exact: true }).click();
+      assert.equal(
+        await page.evaluate(() => document.activeElement.id),
+        "question-text",
+      );
+    }
     await choice.click();
     await page.getByRole("button", { name: "民家の建設を選ぶ" }).click();
     await page.getByText("民家を建てる草原を選択").waitFor();

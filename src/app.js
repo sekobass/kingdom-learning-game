@@ -459,10 +459,14 @@ document.addEventListener("click", (event) => {
       break;
     }
     case "answer": {
+      const stage = Number(
+        $("dialog").querySelector("[data-stage][aria-pressed=true]")?.dataset
+          .stage ?? 0,
+      );
       const result = learn.answer(data, i);
       if (result) {
         commit();
-        ui.questionDialog(data);
+        ui.questionDialog(data, stage);
         if (["first", "assisted"].includes(result))
           sound(data.settings.sfx, "reward");
       }
