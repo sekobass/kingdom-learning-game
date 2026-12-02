@@ -1,10 +1,16 @@
 import { buildings, createWorld, units, size } from "./world.js";
 import { byId } from "./questions.js";
-import { newLearning, settingsDefault } from "./learning.js";
+import { liveId, questionFor } from "./live-questions.js";
+import {
+  newLearning,
+  settingsDefault,
+  frequencies,
+  firstRequest,
+} from "./learning.js";
 
 export const key = "kingdom-learning-game-v1";
 export const fresh = () => ({
-  version: 1,
+  version: 2,
   savedAt: null,
   world: createWorld(),
   learning: newLearning(),
@@ -30,11 +36,27 @@ const matches = (target, defaults) =>
             ? typeof target[k] === "string"
             : true,
   );
-const qid = (id) => typeof id === "string" && Object.hasOwn(byId, id);
+const qid = (id) =>
+  typeof id === "string" &&
+  (Object.hasOwn(byId, id) ||
+    (liveId.test(id) && Number.isSafeInteger(Number(id.slice(5)))));
+function migrate(d) {
+  if (!object(d.world) || !object(d.learning) || !object(d.settings))
+    throw Error("セーブデータの内容を確認できません。");
+  const { world, learning, settings } = d;
+  return {
+    ...d,
+    version: 2,
+    world: { ...world, shipped: 0, delivery: 0, startWins: world.wins },
+    learning: { ...learning, serial: 0, sinceLive: 0 },
+    // Eight minutes was available in version 1. Keep it for existing saves.
+    settings,
+  };
+}
 function entryValid(e, history = false) {
+  const q = object(e) && qid(e.id) ? questionFor(e) : null;
   if (
-    !object(e) ||
-    !qid(e.id) ||
+    !q ||
     typeof e.date !== "string" ||
     !/^\d{4}-\d{2}-\d{2}$/.test(e.date) ||
     !number(e.seconds) ||
@@ -42,22 +64,24 @@ function entryValid(e, history = false) {
     !integer(e.wrong, 0, 3) ||
     !number(e.deferred) ||
     !Array.isArray(e.picks) ||
-    !e.picks.every((i) => integer(i, 0, byId[e.id].options.length - 1))
+    !e.picks.every((i) => integer(i, 0, q.options.length - 1))
   )
     return false;
   return (
     (!history && !e.result) ||
     (["first", "assisted", "explained"].includes(e.result) &&
-      e.difficulty === byId[e.id].difficulty &&
-      e.field === byId[e.id].field &&
+      e.difficulty === q.difficulty &&
+      e.field === q.field &&
       boolean(e.firstSeen) &&
-      number(e.reward))
+      number(e.reward) &&
+      (e.bonus === undefined || number(e.bonus, 0, 3600)))
   );
 }
 export function decode(raw) {
-  const d = JSON.parse(raw);
-  if (!object(d) || d.version !== 1)
+  let d = JSON.parse(raw);
+  if (!object(d) || ![1, 2].includes(d.version))
     throw Error("このバージョンのセーブには対応していません。");
+  if (d.version === 1) d = migrate(d);
   const { world: w, learning: l, settings: s } = d;
   const base = createWorld();
   const validWorld =
@@ -99,6 +123,8 @@ export function decode(raw) {
   const validLearning =
     matches(l, newLearning()) &&
     integer(l.difficulty, 1, 10) &&
+    integer(l.serial, 0, Number.MAX_SAFE_INTEGER - 1) &&
+    integer(l.sinceLive, 0, 2) &&
     [l.shown, l.evaluated].every((list) => list.every(qid)) &&
     l.history.every((e) => entryValid(e, true)) &&
     (l.active === null || entryValid(l.active)) &&
@@ -110,7 +136,7 @@ export function decode(raw) {
     matches(s, settingsDefault()) &&
     integer(s.fixed, 1, 10) &&
     integer(s.max, 1, 10) &&
-    [0, 180, 240, 300, 480].includes(s.frequency) &&
+    [...frequencies, 480].includes(s.frequency) &&
     /^\d{0,8}$/.test(s.pin);
   if (
     !validWorld ||
@@ -146,12 +172,16 @@ export function reset(d, mode) {
     return {
       ...d,
       world: createWorld(),
-      learning: { ...d.learning, next: 240 },
+      learning: { ...d.learning, next: firstRequest },
     };
   return {
     ...d,
     completed: [],
-    learning: { ...newLearning(), next: d.world.seconds + 240 },
+    learning: {
+      ...newLearning(),
+      serial: d.learning.serial,
+      next: d.world.seconds + firstRequest,
+    },
   };
 }
 export function csv(rows) {

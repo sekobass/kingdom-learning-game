@@ -1,4 +1,5 @@
-import { byId, questions } from "./questions.js";
+import { byId } from "./questions.js";
+import { questionFor } from "./live-questions.js";
 import { csv } from "./save.js";
 import { difficulty } from "./learning.js";
 import { goods, buildings } from "./world.js";
@@ -42,9 +43,9 @@ export const duration = (s) =>
   `${Math.floor(s / 60)}分 ${Math.floor(s % 60)}秒`;
 export function questionDialog(d) {
   const a = d.learning.active,
-    q = byId[a.id];
+    q = questionFor(a);
   const focus = [
-    /畑を|倉には/,
+    /畑|倉|木材|民家|人口|箱|門|費用|価格|代|締切/,
     /今日|期限|雨/,
     /金貨|朝|夕方/,
     /まで|前に|後|終わ/,
@@ -66,19 +67,23 @@ export function questionDialog(d) {
       ? '<p class="feedback">「聞かれていること」と「使う数字や条件」を、それぞれ見つけてから答えよう。</p>'
       : "";
   const recommendation =
-    a.result === "explained" || !q.suggestion
+    a.result === "explained" ||
+    !q.suggestion ||
+    (["east", "retreat"].includes(q.suggestion) && d.world.stage < 6)
       ? ""
       : q.suggestion === "east"
         ? '<button data-do="practice-defense">王国の東側を見て防衛位置を選ぶ</button>'
-        : d.world.stage >= buildings[q.suggestion][1]
-          ? `<button data-do="suggest" data-kind="${q.suggestion}">${buildings[q.suggestion][0]}の建設を選ぶ</button>`
-          : "";
+        : q.suggestion === "retreat"
+          ? '<button data-do="practice-retreat">本陣へ退却する</button>'
+          : d.world.stage >= buildings[q.suggestion][1]
+            ? `<button data-do="suggest" data-kind="${q.suggestion}">${buildings[q.suggestion][0]}の建設を選ぶ</button>`
+            : "";
   const explanation = a.result
-    ? `<div class="feedback"><strong>${a.result === "explained" ? "いっしょに確かめよう" : resultName[a.result]}</strong><p>答えは「${q.options[q.answer]}」</p><p>${q.explanation}</p>${a.reward ? `<p>報酬 ${goods[q.reward.resource]} +${a.reward}・建設短縮・生産増加</p>` : ""}</div><button class="primary" data-do="close">王国に戻る</button>${recommendation}`
+    ? `<div class="feedback"><strong>${a.result === "explained" ? "いっしょに確かめよう" : resultName[a.result]}</strong><p>答えは「${q.options[q.answer]}」</p><p>${q.explanation}</p>${a.bonus ? `<p>報酬 ${a.reward ? goods[q.reward.resource] + " +" + a.reward + "・" : ""}建設短縮・生産と人口増加を${a.bonus}秒間加速</p>` : a.reward ? `<p>報酬 ${goods[q.reward.resource]} +${a.reward}</p>` : ""}</div><button class="primary" data-do="close">王国に戻る</button>${recommendation}`
     : "";
   dialog(
     "住民からの依頼",
-    `<small>${q.person} · Lv.${q.difficulty} · ${q.field} · ゲーム一時停止中</small>
+    `<small>${q.person} · Lv.${q.difficulty} · ${q.field} · ${q.condition.hypothetical ? "想定の依頼" : "あなたの王国"} · ゲーム一時停止中</small>
  <div class="story">${a.hints === 2 ? emphasized : esc(q.body)}</div><p><strong>${q.prompt}</strong></p>
  ${scaffold}${a.hints && !a.result ? `<div class="feedback">${a.hints === 1 ? q.hint1 : q.hint2}</div>` : ""}
  ${a.result ? explanation : `<div class="options">${q.options.map((op, i) => `<button data-do="answer" data-index="${i}" ${a.picks.includes(i) ? "disabled" : ""}>${op}</button>`).join("")}</div><button data-do="hint" ${a.hints >= 2 ? "disabled" : ""}>ヒントを見る</button>`}`,
@@ -97,7 +102,9 @@ export function settingsDialog(d) {
  <h3>データのリセット</h3><div class="inline"><button data-do="reset" data-mode="world">ゲームのみ</button><button data-do="reset" data-mode="learning">学習記録のみ</button><button data-do="reset" data-mode="all">全データ</button></div>`,
   );
 }
-const fields = [...new Set(questions.map((q) => q.field))];
+const fields = [
+  ...new Set([...Object.values(byId).map((q) => q.field), "王国経営"]),
+];
 export function filtered(d, filters) {
   return d.learning.history.filter((e) =>
     Object.entries(filters).every(([k, v]) => !v || String(e[k]) === v),
@@ -163,7 +170,7 @@ export function recordsDialog(d, filters) {
    .slice()
    .reverse()
    .map((e) => {
-     const q = byId[e.id];
+     const q = questionFor(e);
      return `<tr><td>${e.date}<br>Lv.${e.difficulty}</td><td><details><summary>${q.field} · ${resultName[e.result]}</summary>${q.body}<br>${q.prompt}<br>選んだ答え ${e.picks.map((i) => q.options[i]).join(" → ")}<br>正解 ${q.options[q.answer]}<br>${q.explanation}</details></td><td>${duration(e.seconds)}<br>ヒント ${e.hints} ／ 不正解 ${e.wrong} ／ 後回し ${e.deferred}</td></tr>`;
    })
    .join("")}</tbody></table></div>
@@ -172,11 +179,13 @@ export function recordsDialog(d, filters) {
  <label>最大難易度<select data-setting="max">${options(levels, s.max)}</select></label>
  <label>出題間隔<select data-setting="frequency">${options(
    [
-     [0, "オフ"],
+     [0, "出題停止"],
+     [60, "1分"],
+     [120, "2分"],
      [180, "3分"],
      [240, "4分"],
      [300, "5分"],
-     [480, "8分"],
+     ...(s.frequency === 480 ? [[480, "8分（旧設定）"]] : []),
    ],
    s.frequency,
  )}</select></label>
@@ -186,7 +195,7 @@ export function recordsDialog(d, filters) {
 }
 export function recordsCsv(d, filters) {
   const rows = filtered(d, filters).map((e) => {
-    const q = byId[e.id];
+    const q = questionFor(e);
     return [
       e.date,
       e.id,

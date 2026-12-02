@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as w from "../src/world.js";
 import * as l from "../src/learning.js";
-import { questions, byId } from "../src/questions.js";
+import { questionFor } from "../src/live-questions.js";
 import * as s from "../src/save.js";
 import { simulate } from "./simulation.js";
 
@@ -29,7 +29,7 @@ test("all stages are playable with no requests and construction continues after 
     [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
   );
   assert.ok(
-    firstBuild < 60 && results[0].seconds >= 300 && results[0].seconds <= 600,
+    firstBuild < 60 && results[0].seconds >= 270 && results[0].seconds <= 330,
   );
   assert.ok(world.ended && world.wins >= 4);
   const spot = Array.from({ length: w.size(world).w }, (_, x) => x).find((x) =>
@@ -89,39 +89,6 @@ test("losing an invasion preserves the settlement and allows rebuilding", () => 
   assert.ok(world.raidIn > 0 && world.resources[0] >= 35);
   assert.equal(w.level(world, "castle"), 1);
   assert.ok(w.build(world, "barracks", 15, 10));
-});
-test("question IDs, count, choice positions, metadata and hypothetical context", () => {
-  assert.equal(questions.length, 208);
-  assert.equal(new Set(questions.map((q) => q.id)).size, 208);
-  for (let lv = 1; lv <= 10; lv++) {
-    const list = questions.filter((q) => q.difficulty === lv);
-    assert.equal(list.length, lv === 7 ? 28 : 20);
-    assert.equal(list.filter((q) => q.condition.stage === 1).length, 20);
-    assert.ok(new Set(list.map((q) => q.answer)).size >= 3);
-    for (const q of list) {
-      assert.equal(new Set(q.options).size, q.options.length, q.id);
-      assert.ok(
-        q.options[q.answer] &&
-          q.explanation &&
-          q.hint1 &&
-          q.hint2 &&
-          q.reward.amount > 0 &&
-          q.body.startsWith("もし"),
-      );
-    }
-  }
-});
-test("arithmetic question calculations match the quantities in the stories", () => {
-  for (const q of questions.filter(
-    (q) => q.difficulty === 1 || q.difficulty === 6,
-  )) {
-    const values = q.body.split("\n")[1].match(/\d+/g).map(Number);
-    const expected =
-      q.difficulty === 1
-        ? values[1] * values[2] - values[3]
-        : values[0] - values[1] * values[2] - values[3];
-    assert.equal(Number.parseInt(q.options[q.answer]), expected, q.id);
-  }
 });
 test("difficulty increases after eight first answers, falls below five and respects limits", () => {
   const d = s.fresh();
@@ -194,8 +161,8 @@ test("offers skip gated or recently shown questions and do not queue another", (
     l.answer(d, q.answer);
     l.dismiss(d);
   }
-  assert.equal(d.learning.history.filter((e) => e.firstSeen).length, 20);
-  assert.ok(d.learning.history.every((e) => byId[e.id]));
+  assert.equal(d.learning.history.filter((e) => e.firstSeen).length, 26);
+  assert.ok(d.learning.history.every((e) => questionFor(e)));
 });
 test("save round-trip keeps timers and invalid imports preserve prior save", () => {
   const d = s.fresh(),

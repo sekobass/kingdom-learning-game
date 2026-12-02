@@ -1,11 +1,15 @@
-import { questions, byId } from "./questions.js";
+import { requestPools, questionFor } from "./live-questions.js";
+
+export const firstRequest = 60;
+export const defaultFrequency = 120;
+export const frequencies = [0, 60, 120, 180, 240, 300];
 import { add } from "./world.js";
 
 export const settingsDefault = () => ({
   auto: true,
   fixed: 1,
   max: 10,
-  frequency: 240,
+  frequency: defaultFrequency,
   pin: "",
   bgm: false,
   sfx: true,
@@ -16,7 +20,9 @@ export const newLearning = () => ({
   evaluated: [],
   shown: [],
   active: null,
-  next: 240,
+  next: firstRequest,
+  serial: 0,
+  sinceLive: 0,
   days: {},
   guided: false,
 });
@@ -34,18 +40,40 @@ export function offer(d, rng = Math.random) {
   const l = d.learning;
   if (l.active || !d.settings.frequency || d.world.seconds < l.next)
     return null;
-  const wanted = difficulty(d);
-  const pool = questions.filter(
-    (q) => q.difficulty === wanted && q.condition.stage <= d.world.stage,
-  );
-  const unseen = pool.filter((q) => !l.shown.includes(q.id));
-  const alternatives = pool.filter((q) => !l.shown.slice(-10).includes(q.id));
-  const eligible = unseen.length ? unseen : alternatives;
-  if (!eligible.length) return null;
-  const q = eligible[Math.floor(rng() * eligible.length)];
+  const { authored, live } = requestPools(d);
+  const isLive = l.sinceLive >= 2 || !authored.length;
+  let q, entry;
+  if (isLive) {
+    do {
+      l.serial++;
+    } while (
+      d.completed.includes(`live-${l.serial}`) ||
+      l.shown.includes(`live-${l.serial}`) ||
+      d.claimed.includes(`live-${l.serial}`)
+    );
+    const recent = new Set(
+      l.history
+        .filter((item) => item.snapshot)
+        .slice(-4)
+        .map((item) => JSON.stringify(item.snapshot)),
+    );
+    const candidates = live.filter(
+      (state) => !recent.has(JSON.stringify(state)),
+    );
+    entry = {
+      id: `live-${l.serial}`,
+      snapshot: candidates[Math.floor(rng() * candidates.length)],
+    };
+    q = questionFor(entry);
+    l.sinceLive = 0;
+  } else {
+    q = authored[Math.floor(rng() * authored.length)];
+    entry = { id: q.id };
+    l.sinceLive++;
+  }
   l.shown.push(q.id);
   l.active = {
-    id: q.id,
+    ...entry,
     date: day(),
     seconds: 0,
     hints: 0,
@@ -55,6 +83,18 @@ export function offer(d, rng = Math.random) {
   };
   daily(d).shown++;
   return q;
+}
+export function setFrequency(d, value) {
+  if (
+    !frequencies.includes(value) &&
+    !(value === 480 && d.settings.frequency === 480)
+  )
+    return;
+  d.settings.frequency = value;
+  if (!value || d.learning.active) return;
+  d.learning.next = d.learning.shown.length
+    ? d.world.seconds + value
+    : Math.max(d.world.seconds, firstRequest);
 }
 export function hint(d) {
   const entry = d.learning.active;
@@ -89,7 +129,7 @@ export function answer(d, index) {
   const l = d.learning,
     entry = l.active;
   if (!entry || entry.result) return null;
-  const q = byId[entry.id];
+  const q = questionFor(entry);
   if (!Number.isInteger(index) || index < 0 || index >= q.options.length)
     return null;
   entry.picks.push(index);
@@ -125,7 +165,8 @@ export function answer(d, index) {
       d.world.discount,
       Math.floor(r.discount * ratio),
     );
-    d.world.boost = Math.max(d.world.boost, Math.floor(r.boost * ratio));
+    entry.bonus = Math.floor(r.boost * ratio);
+    d.world.boost = Math.max(d.world.boost, entry.bonus);
     d.claimed.push(q.id);
   }
   l.history.push({ ...entry, picks: [...entry.picks] });
@@ -135,6 +176,7 @@ export function answer(d, index) {
 export function dismiss(d) {
   if (!d.learning.active?.result) return false;
   d.learning.active = null;
-  d.learning.next = d.world.seconds + (d.settings.frequency || 240);
+  d.learning.next =
+    d.world.seconds + (d.settings.frequency || defaultFrequency);
   return true;
 }

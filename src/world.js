@@ -72,6 +72,9 @@ export function createWorld() {
     pulse: 0,
     growth: 0,
     harvest: 0,
+    shipped: 0,
+    delivery: 0,
+    startWins: 0,
     buildings: [],
     army: [],
     training: [],
@@ -171,17 +174,28 @@ export function gather(s, i) {
   s.cooldown = 0.65;
   return true;
 }
-export function trade(s, i, buy) {
-  if (!level(s, "market") || i < 0 || i > 2) return false;
+export function trade(s, i, buy, toOrder = false) {
+  if (!level(s, "market") || !Number.isInteger(i) || i < 0 || i > 2)
+    return false;
   const lot = s.stage >= 8 ? 16 : 8,
     total = buy ? lot : lot / 2,
     to = buy ? i : 3,
     from = buy ? 3 : i,
     cost = buy ? total : lot;
-  if (s.resources[from] < cost || s.resources[to] + total > metrics(s).storage)
+  const order = toOrder && !buy ? publicOrder(s) : null;
+  const earmarked =
+    order?.resource === 3 && !s.ended
+      ? Math.min(total, order.target - order.delivered)
+      : 0;
+  if (
+    s.resources[from] < cost ||
+    s.resources[to] + total - earmarked > metrics(s).storage
+  )
     return false;
   add(s, from, -cost);
-  add(s, to, total);
+  add(s, to, total - earmarked);
+  s.delivery += earmarked;
+  if (!buy) s.shipped += lot;
   return true;
 }
 export function train(s, type) {
@@ -337,11 +351,7 @@ export function tick(s, dt) {
   const multiplier = s.boost > 0 ? 1.5 : 1;
   s.harvest += Math.floor(m.production[2] * multiplier);
   m.production.forEach((p, i) =>
-    add(
-      s,
-      i,
-      Math.floor(p * multiplier) - (i === 2 ? m.upkeep : 0),
-    ),
+    add(s, i, Math.floor(p * multiplier) - (i === 2 ? m.upkeep : 0)),
   );
   s.boost = Math.max(0, s.boost - 5);
   s.bonus = Math.max(0, s.bonus - 5);
@@ -363,12 +373,41 @@ export function tick(s, dt) {
     ),
   );
   if (s.pop < m.cap && s.resources[2] > m.upkeep * 2 && s.happy >= 55) {
-    s.growth += 5;
+    s.growth += s.boost > 0 ? 8.6 : 5;
     if (s.growth >= 25) {
       s.pop++;
-      s.growth = 0;
+      s.growth -= 25;
     }
   }
+}
+// Each stage adds a local public works order in addition to facility and population goals.
+const orders = [
+  null,
+  [0, 220],
+  [2, 900],
+  [3, 380],
+  [1, 920],
+  [2, 1300],
+  [1, 1700],
+  [3, 1400],
+  [2, 2800],
+  [2, 4300],
+];
+export function publicOrder(s) {
+  const order = orders[s.stage - 1];
+  return (
+    order && { resource: order[0], target: order[1], delivered: s.delivery }
+  );
+}
+export function deliver(s) {
+  const order = publicOrder(s);
+  if (!order || s.ended) return 0;
+  const { resource, target, delivered } = order;
+  const amount = Math.min(60, s.resources[resource], target - delivered);
+  if (amount <= 0) return 0;
+  s.resources[resource] -= amount;
+  s.delivery += amount;
+  return amount;
 }
 export function goals(s) {
   const m = metrics(s);
@@ -380,8 +419,20 @@ export function goals(s) {
   const population = (n) => ["人口", s.pop, n];
   const food = (n) => ["食料生産 / 5秒", m.production[2], n];
   const troops = (n) => ["兵士", s.army.length, n];
-  const victories = (n) => ["侵攻の撃退", s.wins, n];
-  return [
+  const victories = (n) => [
+    "この段階の侵攻撃退",
+    Math.max(0, s.wins - s.startWins),
+    n,
+  ];
+  const diverse = (n) => ["兵種", new Set(s.army.map((a) => a.type)).size, n];
+  const upgraded = (lv, n) => [
+    `Lv.${lv}以上の施設`,
+    s.buildings.filter((b) => b.level >= lv).length,
+    n,
+  ];
+  const sales = (n) => ["この段階で売却した資源", s.shipped, n];
+  const reserve = (i, n) => [goods[i] + "の備蓄", s.resources[i], n];
+  const milestones = [
     [
       facility("house"),
       facility("farm"),
@@ -389,31 +440,67 @@ export function goals(s) {
       population(8),
       ["食料の累計収穫", s.harvest, 580],
     ],
-    [population(12), facility("well"), facility("stone")],
-    [population(15), facility("store"), food(25)],
-    [facility("market"), ["金貨", s.resources[3], 80], population(18)],
+    [population(27), facility("well", 2), facility("stone", 2)],
+    [population(51), facility("store", 3), facility("bakery", 3), food(85)],
+    [population(80), facility("market", 4), sales(448), reserve(3, 140)],
     [
-      facility("school"),
-      facility("decor"),
-      ["レベル2以上の施設", s.buildings.filter((b) => b.level >= 2).length, 2],
+      population(116),
+      facility("school", 3),
+      facility("decor", 2),
+      upgraded(2, 15),
     ],
-    [facility("castle"), facility("barracks"), troops(6)],
-    [facility("wall", 2), facility("tower"), victories(1)],
-    [facility("smith"), troops(8), victories(2)],
-    [facility("hospital"), population(27), food(60)],
     [
-      population(32),
-      food(80),
+      population(152),
+      facility("castle"),
+      facility("barracks", 3),
+      troops(16),
+      diverse(4),
+    ],
+    [population(200), facility("wall", 8), facility("tower", 3), victories(6)],
+    [
+      population(248),
+      facility("smith", 3),
+      troops(24),
+      diverse(4),
+      sales(1120),
+      victories(7),
+    ],
+    [
+      population(308),
+      facility("hospital", 4),
+      food(250),
+      upgraded(3, 12),
+      reserve(2, 500),
+      victories(8),
+    ],
+    [
+      population(380),
+      food(350),
       ["満足度", s.happy, 95],
-      ["防御力", m.defense, 20],
-      victories(4),
+      ["防御力", m.defense, 85],
+      victories(10),
+      reserve(0, 620),
+      reserve(1, 620),
     ],
   ][s.stage - 1];
+  const order = publicOrder(s);
+  if (order)
+    milestones.push([
+      `開拓事業へ${goods[order.resource]}を納入`,
+      order.delivered,
+      order.target,
+    ]);
+  return milestones;
 }
 export function advance(s) {
   if (s.ended || goals(s).some(([, v, n]) => v < n)) return false;
   if (s.stage === 10) s.ended = true;
-  else s.stage++;
+  else {
+    s.stage++;
+    s.delivery = 0;
+    s.shipped = 0;
+    s.startWins = s.wins;
+  }
   [30, 25, 35, 20].forEach((n, i) => add(s, i, n));
   return true;
 }

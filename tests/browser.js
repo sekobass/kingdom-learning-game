@@ -59,6 +59,14 @@ try {
   d.world.seconds = d.learning.next;
   const q = offer(d, () => 0.8);
   d.savedAt = new Date().toISOString();
+  const liveSave = fresh();
+  liveSave.learning.sinceLive = 2;
+  liveSave.world.seconds = 60;
+  liveSave.world.resources[0] = 12;
+  const liveQuestion = offer(liveSave, () => 0);
+  const legacyFixture = await readFile(
+    new URL("./fixtures/legacy-v1.json", import.meta.url),
+  );
   for (const [width, height] of sizes) {
     const context = await browser.newContext({
       viewport: { width, height },
@@ -209,9 +217,68 @@ try {
     await page.getByRole("button", { name: "絞り込み結果をCSV出力" }).click();
     const csv = await readFile(await (await csvEvent).path(), "utf8");
     assert.ok(csv.startsWith("\ufeff") && csv.includes("ヒント・再回答で正解"));
+    await page.getByRole("button", { name: "閉じる" }).click();
+    await page.locator("#settings").click();
+    await page.locator("#import-file").setInputFiles({
+      name: "live.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(liveSave)),
+    });
+    await page.getByText("セーブを読み込みました。").waitFor();
+    await page.getByRole("button", { name: "閉じる" }).click();
+    await page.getByRole("button", { name: "木材 +8" }).click();
+    await page.locator("#request").click();
+    await page.getByText("あなたの王国", { exact: false }).waitFor();
+    assert.match(await page.locator(".story").textContent(), /木材が12/);
+    assert.ok(
+      await page
+        .locator(".story")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    );
+    await page.getByRole("button", { name: "後で読む" }).click();
+    await page.reload();
+    await page.locator("#request").click();
+    assert.match(await page.locator(".story").textContent(), /木材が12/);
+    const choice = page.locator(
+      `[data-do="answer"][data-index="${liveQuestion.answer}"]`,
+    );
+    assert.equal(await choice.textContent(), "28");
+    await choice.click();
+    await page.getByRole("button", { name: "民家の建設を選ぶ" }).click();
+    await page.getByText("民家を建てる草原を選択").waitFor();
+    if (width === 1920) {
+      await page.locator("#settings").click();
+      await page.locator("#import-file").setInputFiles({
+        name: "legacy.json",
+        mimeType: "application/json",
+        buffer: legacyFixture,
+      });
+      await page.getByText("セーブを読み込みました。").waitFor();
+      await page.getByRole("button", { name: "閉じる" }).click();
+      await page.locator("#request").click();
+      assert.match(await page.locator(".story").textContent(), /畑を1つ/);
+      await page.getByRole("button", { name: "後で読む" }).click();
+      await page.locator("#records").click();
+      assert.equal(
+        await page.locator('[data-setting="frequency"]').inputValue(),
+        "480",
+      );
+      const intervalOptions = await page
+        .locator('[data-setting="frequency"] option')
+        .evaluateAll((options) => options.map((o) => o.value));
+      assert.deepEqual(intervalOptions, [
+        "0",
+        "60",
+        "120",
+        "180",
+        "240",
+        "300",
+        "480",
+      ]);
+    }
     assert.deepEqual(errors, []);
     console.log(
-      `${width}×${height}: 建設、ズーム、JSON、依頼、CSV、相対パス、画面幅 OK`,
+      `${width}×${height}: 建設、ズーム、JSON、通常・動的依頼、CSV、相対パス、画面幅 OK`,
     );
     await context.close();
   }

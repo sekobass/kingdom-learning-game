@@ -2,7 +2,6 @@ import * as world from "./world.js";
 import * as learn from "./learning.js";
 import * as save from "./save.js";
 import * as ui from "./ui.js";
-import { byId } from "./questions.js";
 import { mountMap, icons } from "./map.js";
 import { activateAudio, music, sound } from "./audio.js";
 
@@ -106,7 +105,12 @@ function render() {
     m = world.metrics(s);
   const cells = [
     ["♜", "王国レベル", s.stage, "ST" + s.stage],
-    ["♟", "人口", s.pop + " / " + m.cap, "住民 / 上限"],
+    [
+      "♟",
+      "人口",
+      s.pop + " / " + m.cap,
+      s.boost ? "学習で成長加速中" : "住民 / 上限",
+    ],
     ...world.goods.map((g, i) => [
       resourceIcons[i],
       g,
@@ -147,6 +151,7 @@ function render() {
     ? "前回の保存 " + new Date(data.savedAt).toLocaleString("ja-JP")
     : "セーブ前";
   const targets = world.goals(s);
+  const orderInfo = world.publicOrder(s);
   set(
     "goals",
     s.ended
@@ -158,6 +163,15 @@ function render() {
           )
           .join(""),
   );
+  const deliveryButton = $("deliver");
+  deliveryButton.hidden =
+    s.ended || !orderInfo || orderInfo.delivered >= orderInfo.target;
+  if (orderInfo) {
+    deliveryButton.disabled = s.resources[orderInfo.resource] <= 0;
+    const label = world.goods[orderInfo.resource] + "を納入（最大60）";
+    if (deliveryButton.textContent !== label)
+      deliveryButton.textContent = label;
+  }
   $("advance").hidden = s.ended;
   $("advance").disabled = targets.some(([, v, n]) => v < n);
   $("advance").textContent =
@@ -180,7 +194,7 @@ function render() {
             .slice(0, 3)
             .map(
               (g, i) =>
-                `<div class="inline"><strong>${g}</strong><button data-do="trade" data-index="${i}" data-buy="true">買う</button><button data-do="trade" data-index="${i}">売る</button></div>`,
+                `<div class="inline"><strong>${g}</strong><button data-do="trade" data-index="${i}" data-buy="true">買う</button><button data-do="trade" data-index="${i}">売る</button>${orderInfo?.resource === 3 && orderInfo.delivered < orderInfo.target && !s.ended ? `<button data-do="trade" data-order="true" data-index="${i}">売上を事業へ</button>` : ""}</div>`,
             )
             .join("")}`
         : "<p>ST4で市場を建てると交易できます。</p>",
@@ -279,11 +293,10 @@ $("dialog").addEventListener("change", async (event) => {
     setting = input.dataset.setting,
     filter = input.dataset.filter;
   if (setting) {
-    data.settings[setting] =
-      input.type === "checkbox" ? input.checked : Number(input.value);
-    if (setting === "frequency")
-      data.learning.next =
-        data.world.seconds + (data.settings.frequency || 240);
+    if (setting === "frequency") learn.setFrequency(data, Number(input.value));
+    else
+      data.settings[setting] =
+        input.type === "checkbox" ? input.checked : Number(input.value);
     commit();
     if (modal === "records") ui.recordsDialog(data, filters);
   }
@@ -373,9 +386,19 @@ document.addEventListener("click", (event) => {
     case "gather":
       if (world.gather(s, i)) action(true, world.goods[i] + "を集めました。");
       break;
+    case "deliver": {
+      const amount = world.deliver(s);
+      action(amount > 0, `開拓事業へ${amount}納入しました。`);
+      break;
+    }
     case "trade":
       action(
-        world.trade(s, i, button.dataset.buy === "true"),
+        world.trade(
+          s,
+          i,
+          button.dataset.buy === "true",
+          button.dataset.order === "true",
+        ),
         "交易が成立しました。",
       );
       break;
@@ -430,6 +453,14 @@ document.addEventListener("click", (event) => {
       placing = k;
       render();
       $("map").focus();
+      break;
+    case "practice-retreat":
+      close();
+      changeTab("army");
+      if (s.stage >= 6) {
+        s.command = { ...s.command, mode: "retreat" };
+        action(true, "本陣へ退却します。");
+      }
       break;
     case "practice-defense":
       close();
