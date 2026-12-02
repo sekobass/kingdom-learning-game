@@ -123,75 +123,116 @@ export const canPay = (s, cost) => cost.every((n, i) => s.resources[i] >= n);
 function pay(s, cost) {
   cost.forEach((n, i) => (s.resources[i] -= n));
 }
-export function canPlace(s, kind, x, y) {
+// Operation checks are shared by the simulation, UI and persistent guidance.
+export function shortages(s, cost) {
+  return cost.flatMap((needed, i) => s.resources[i] < needed
+    ? [{ text: `${goods[i]}があと${needed - s.resources[i]}必要です。`, resource: i, needed, held: s.resources[i], missing: needed - s.resources[i] }]
+    : []);
+}
+const issue = (text) => ({ text });
+function placementIssues(s, kind, x, y) {
+  if (!Object.hasOwn(buildings, kind)) return [issue("建物を選んでください。")];
+  const errors = [];
   const { w, h } = size(s);
-  return Boolean(
-    buildings[kind] &&
-    s.stage >= buildings[kind][1] &&
-    Number.isInteger(x) &&
-    Number.isInteger(y) &&
-    x >= 0 &&
-    y >= 0 &&
-    x < w &&
-    y < h &&
-    terrain(x, y) === "grass" &&
-    !s.buildings.some((b) => b.x === x && b.y === y),
-  );
+  if (s.stage < buildings[kind][1]) errors.push(issue(`${buildings[kind][0]}はST${buildings[kind][1]}で建てられます。`));
+  if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= w || y >= h)
+    errors.push(issue("地図の中の草原を選んでください。"));
+  else {
+    const names = { water: "川", forest: "森", mountain: "山", road: "道路" };
+    const t = terrain(x, y);
+    if (t !== "grass") errors.push(issue(`${names[t]}には建てられません。草原を選びましょう。`));
+    if (s.buildings.some((b) => b.x === x && b.y === y)) errors.push(issue("ここには建物があります。空いている草原を選びましょう。"));
+  }
+  return errors;
 }
-export function build(s, kind, x, y) {
-  if (!canPlace(s, kind, x, y) || !canPay(s, buildings[kind][2])) return false;
-  const [, , cost, time] = buildings[kind];
-  pay(s, cost);
-  s.buildings.push({
-    kind,
-    x,
-    y,
-    level: 1,
-    remaining: Math.max(2, time - s.discount),
-    upgrading: false,
-  });
-  s.discount = 0;
-  return true;
+export function canPlace(s, kind, x, y) {
+  return placementIssues(s, kind, x, y).length === 0;
 }
-export function upgrade(s, b) {
-  if (
-    !b ||
-    !s.buildings.includes(b) ||
-    s.stage < 5 ||
-    b.remaining ||
-    b.level >= 3 ||
-    !canPay(s, upgradeCost(b))
-  )
-    return false;
-  pay(s, upgradeCost(b));
-  b.remaining = buildings[b.kind][3] + b.level * 4;
-  b.upgrading = true;
-  return true;
-}
-export function gather(s, i) {
-  if (!Number.isInteger(i) || i < 0 || i > 3 || s.cooldown > 0) return false;
-  add(s, i, [8, 7, 10, 5][i]);
-  s.cooldown = 0.65;
-  return true;
-}
-export function trade(s, i, buy, toOrder = false) {
-  if (!level(s, "market") || !Number.isInteger(i) || i < 0 || i > 2)
-    return false;
+export function tradeQuote(s, i, buy, toOrder = false) {
   const lot = s.stage >= 8 ? 16 : 8,
     total = buy ? lot : lot / 2,
     to = buy ? i : 3,
     from = buy ? 3 : i,
     cost = buy ? total : lot;
   const order = toOrder && !buy ? publicOrder(s) : null;
-  const earmarked =
-    order?.resource === 3 && !s.ended
-      ? Math.min(total, order.target - order.delivered)
-      : 0;
-  if (
-    s.resources[from] < cost ||
-    s.resources[to] + total - earmarked > metrics(s).storage
-  )
-    return false;
+  const earmarked = order?.resource === 3 && !s.ended
+    ? Math.min(total, order.target - order.delivered) : 0;
+  return { lot, total, to, from, cost, earmarked };
+}
+export function checkAction(s, op, args = {}) {
+  const { kind, x, y, b, i, buy, toOrder, type } = args;
+  switch (op) {
+    case "build":
+      return [...placementIssues(s, kind, x, y),
+        ...(Object.hasOwn(buildings, kind) ? shortages(s, buildings[kind][2]) : [])];
+    case "upgrade": {
+      if (!b || !s.buildings.includes(b)) return [issue("強化する建物を地図で選びましょう。")];
+      const errors = [];
+      if (s.stage < 5) errors.push(issue("施設の強化はST5からできます。"));
+      if (b.remaining) errors.push(issue(`${b.upgrading ? "強化" : "建設"}中です。完成まであと${Math.ceil(b.remaining)}秒です。`));
+      if (b.level >= 3) errors.push(issue("すでに最大レベルです。"));
+      return [...errors, ...(b.level < 3 ? shortages(s, upgradeCost(b)) : [])];
+    }
+    case "gather":
+      if (!Number.isInteger(i) || i < 0 || i > 3) return [issue("集める資源を選びましょう。")];
+      return s.cooldown > 0 ? [issue("少し待ってから、もう一度資源を集めましょう。")] : [];
+    case "trade": {
+      if (!Number.isInteger(i) || i < 0 || i > 2) return [issue("売買する資源を選びましょう。")];
+      const errors = [];
+      if (!level(s, "market")) errors.push(issue(s.stage < 4 ? "ST4で市場を建てると交易できます。" : s.buildings.some(b => b.kind === "market") ? "市場が完成すると交易できます。" : "市場を建てると交易できます。"));
+      const q = tradeQuote(s, i, buy, toOrder);
+      const cost = [0, 0, 0, 0]; cost[q.from] = q.cost;
+      errors.push(...shortages(s, cost));
+      const lack = s.resources[q.to] + q.total - q.earmarked - metrics(s).storage;
+      if (lack > 0) errors.push(issue(`${goods[q.to]}の保管場所があと${lack}分足りません。資源を使うか倉庫を建てましょう。`));
+      return errors;
+    }
+    case "train": {
+      if (!Object.hasOwn(units, type)) return [issue("育てる兵士を選びましょう。")];
+      const errors = [];
+      if (!level(s, "barracks")) errors.push(issue(s.stage < 6 ? "兵舎はST6で建てられます。" : s.buildings.some(b => b.kind === "barracks") ? "兵舎が完成すると兵士を育てられます。" : "兵舎を建てましょう。"));
+      if (s.army.length + s.training.length >= s.pop) errors.push(issue(`兵士の育成枠がいっぱいです（${s.army.length + s.training.length}/${s.pop}人）。人口を増やしましょう。`));
+      const u = units[type];
+      return [...errors, ...shortages(s, [0, 0, u[5], u[6]])];
+    }
+    case "deliver": {
+      const order = publicOrder(s);
+      if (s.ended || !order || order.delivered >= order.target) return [issue("今の納入目標はありません。")];
+      if (s.resources[order.resource] <= 0) return shortages(s, goods.map((_, i) => i === order.resource ? 1 : 0));
+      return [];
+    }
+    case "advance":
+      return s.ended ? [issue("すべてのステージをクリアしました。")] :
+        goals(s).filter(([, v, n]) => v < n).map(([name, v, n]) => issue(`${name}：現在${v}／目標${n}（あと${n - v}）`));
+    default: return [issue("操作を選び直してください。")];
+  }
+}
+export function build(s, kind, x, y) {
+  if (checkAction(s, "build", {kind, x, y}).length) return false;
+  const [, , cost, time] = buildings[kind];
+  pay(s, cost);
+  s.buildings.push({
+    kind, x, y, level: 1, remaining: Math.max(2, time - s.discount), upgrading: false,
+  });
+  s.discount = 0;
+  return true;
+}
+export function upgrade(s, b) {
+  if (checkAction(s, "upgrade", {b}).length) return false;
+  pay(s, upgradeCost(b));
+  b.remaining = buildings[b.kind][3] + b.level * 4;
+  b.upgrading = true;
+  return true;
+}
+export function gather(s, i) {
+  if (checkAction(s, "gather", {i}).length) return false;
+  add(s, i, [8, 7, 10, 5][i]);
+  s.cooldown = 0.65;
+  return true;
+}
+export function trade(s, i, buy, toOrder = false) {
+  if (checkAction(s, "trade", {i, buy, toOrder}).length) return false;
+  const { lot, total, to, from, cost, earmarked } = tradeQuote(s, i, buy, toOrder);
   add(s, from, -cost);
   add(s, to, total - earmarked);
   s.delivery += earmarked;
@@ -199,14 +240,8 @@ export function trade(s, i, buy, toOrder = false) {
   return true;
 }
 export function train(s, type) {
+  if (checkAction(s, "train", {type}).length) return false;
   const u = units[type];
-  if (
-    !Object.hasOwn(units, type) ||
-    !level(s, "barracks") ||
-    s.army.length + s.training.length >= s.pop ||
-    !canPay(s, [0, 0, u[5], u[6]])
-  )
-    return false;
   pay(s, [0, 0, u[5], u[6]]);
   s.training.push({ type, remaining: u[7] });
   return true;
@@ -401,7 +436,7 @@ export function publicOrder(s) {
 }
 export function deliver(s) {
   const order = publicOrder(s);
-  if (!order || s.ended) return 0;
+  if (checkAction(s, "deliver").length) return 0;
   const { resource, target, delivered } = order;
   const amount = Math.min(60, s.resources[resource], target - delivered);
   if (amount <= 0) return 0;
@@ -493,7 +528,7 @@ export function goals(s) {
   return milestones;
 }
 export function advance(s) {
-  if (s.ended || goals(s).some(([, v, n]) => v < n)) return false;
+  if (checkAction(s, "advance").length) return false;
   if (s.stage === 10) s.ended = true;
   else {
     s.stage++;

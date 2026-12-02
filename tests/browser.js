@@ -83,6 +83,18 @@ try {
     await page.goto(url);
     await page.getByRole("button", { name: "開拓を始める" }).click();
     assert.equal(await page.locator("h1").textContent(), "小さな集落");
+    // Advice and failure details must remain readable at every tested viewport.
+    await page.locator("#guidance").waitFor();
+    assert.match(await page.locator("#guide-next").textContent(), /食料/);
+    await page.locator("#advance").click();
+    assert.match(await page.locator("#operation-result").textContent(), /人口/);
+    assert.match(await page.locator("#operation-result").textContent(), /民家/);
+    await page.locator("#guide-next button").click();
+    assert.match(await page.locator("#map-hint").textContent(), /畑を建てる/);
+    await page.locator('[data-do="cancel-place"]').click();
+    assert.ok(await page.locator("#guidance").evaluate(el => el.scrollWidth <= el.clientWidth));
+    if ([1920,1024,390].includes(width))
+      await page.locator("#guidance").screenshot({path:"test-results/guidance-"+width+".png"});
     assert.equal(
       await page.locator("body").evaluate((e) => e.scrollWidth),
       width,
@@ -101,7 +113,7 @@ try {
       await page.keyboard.press("ArrowRight");
       await page.keyboard.press("Enter");
     }
-    await page.getByText("民家の建設を始めました。").waitFor();
+    await page.locator("#toast").filter({hasText:"民家の建設を始めました。"}).waitFor();
     const sample = () =>
       map.evaluate((c) => {
         const { a, e, f } = c.getContext("2d").getTransform();
@@ -196,6 +208,7 @@ try {
     await page.getByText("セーブを読み込みました。").waitFor();
     await page.getByRole("button", { name: "閉じる" }).click();
     await page.locator("#request").click();
+    assert.equal(await page.locator("#guidance").isVisible(), false);
     const story = page.locator(".story");
     assert.ok((await story.textContent()).includes("もし"));
     assert.ok(await story.evaluate((el) => el.scrollWidth <= el.clientWidth));

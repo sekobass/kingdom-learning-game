@@ -1,4 +1,5 @@
 import * as world from "./world.js";
+import { advice, issueAdvice, guideReference } from "./guidance.js";
 import * as learn from "./learning.js";
 import * as save from "./save.js";
 import * as ui from "./ui.js";
@@ -26,6 +27,7 @@ let dirty = false,
   autosave = 0,
   toastTimer,
   armyMessage = "";
+let operation = null;
 const filters = {
   field: "",
   difficulty: "",
@@ -72,13 +74,65 @@ function commit(notice = false) {
     return false;
   }
 }
-function action(ok, message, fail = "資源か条件を確認してください。") {
-  if (ok) {
-    dirty = true;
-    toast(message);
-    sound(data.settings.sfx, "action");
-  } else toast(fail);
+function action(ok, message) {
+  if (!ok) return;
+  operation = { message };
+  dirty = true;
+  toast(message);
+  sound(data.settings.sfx, "action");
   render();
+}
+function attempt(op, args, run, message) {
+  const errors = world.checkAction(data.world, op, args);
+  if (errors.length) {
+    operation = { op, args, message };
+    toast(errors.map(e => e.text).join(" "));
+    render();
+    return false;
+  }
+  const result = run();
+  if (result) action(true, typeof message === "function" ? message(result) : message);
+  else {
+    operation = { message: "操作を完了できませんでした。もう一度選び直してください。" };
+    toast(operation.message);
+    render();
+  }
+  return result;
+}
+const safe = (value) => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+function guideButton(a) {
+  return a ? `<button data-do="guide" data-guide="${safe(a.kind)}" data-value="${safe(a.value)}">${safe(a.label)}</button>` : "";
+}
+function guideNote(n) {
+  return `<p>${safe(n.text)}</p>${guideButton(n.action)}`;
+}
+function renderGuidance(s) {
+  $("guidance").hidden = modal === "request";
+  if (modal === "request") return;
+  const notes = advice(s);
+  set("guide-next", guideNote(notes[0]));
+  set("guide-more", notes.slice(1).map(guideNote).join(""));
+  if (!operation) {
+    set("operation-result", "<p>操作すると、結果や必要な資源がここに表示されます。</p>");
+    return;
+  }
+  if (!operation.op) {
+    set("operation-result", "<p>前回の操作：" + safe(operation.message) + "</p>");
+    return;
+  }
+  const errors = world.checkAction(s, operation.op, operation.args);
+  if (!errors.length) {
+    operation = {message:"不足していた条件を満たしました。もう一度操作できます。"};
+    set("operation-result","<p>" + safe(operation.message) + "</p>");
+    return;
+  }
+  const rows = errors.filter(e => e.resource !== undefined);
+  const help = issueAdvice(s, errors);
+  set("operation-result", '<p class="operation-error"><strong>今は操作できません。</strong></p><ul>' +
+    errors.map(e => "<li>"+safe(e.text)+"</li>").join("") + "</ul>" +
+    (rows.length ? '<table class="operation-table"><thead><tr><th>資源</th><th>必要</th><th>保有</th><th>不足</th></tr></thead><tbody>' +
+      rows.map(e => `<tr><th>${safe(world.goods[e.resource])}</th><td>${e.needed}</td><td>${e.held}</td><td>${e.missing}</td></tr>`).join("") + "</tbody></table>" : "") +
+    (help ? guideNote(help) : ""));
 }
 function select(x, y) {
   const s = data.world,
@@ -91,13 +145,12 @@ function select(x, y) {
     action(true, `部隊の目標を ${x + 1}, ${y + 1} に設定しました。`);
   } else if (placing) {
     const name = world.buildings[placing][0];
-    const ok = world.build(s, placing, x, y);
-    if (ok) placing = null;
-    action(
-      ok,
-      name + "の建設を始めました。",
-      "草原の空き地と、必要な資源を確認しましょう。",
-    );
+    const kind = placing;
+    attempt("build", {kind, x, y}, () => {
+      const ok = world.build(s, kind, x, y);
+      if (ok) placing = null;
+      return ok;
+    }, name + "の建設を始めました。");
   } else render();
 }
 function report(s) {
@@ -173,13 +226,13 @@ function render() {
   deliveryButton.hidden =
     s.ended || !orderInfo || orderInfo.delivered >= orderInfo.target;
   if (orderInfo) {
-    deliveryButton.disabled = s.resources[orderInfo.resource] <= 0;
+    deliveryButton.disabled = false;
     const label = world.goods[orderInfo.resource] + "を納入（最大60）";
     if (deliveryButton.textContent !== label)
       deliveryButton.textContent = label;
   }
   $("advance").hidden = s.ended;
-  $("advance").disabled = targets.some(([, v, n]) => v < n);
+  $("advance").disabled = false;
   $("advance").textContent =
     s.stage === 10 ? "王国の繁栄を祝う" : "次のステージへ";
   if (tab === "build") {
@@ -231,7 +284,7 @@ function render() {
     set(
       "facility",
       `<div class="detail"><strong>${name} Lv.${b.level}</strong>${effect}
-  ${b.remaining ? `<p>${b.upgrading ? "強化中" : "建設中"} · あと${Math.ceil(b.remaining)}秒</p>` : b.level === 3 ? "<p>最大レベル</p>" : s.stage < 5 ? "<p>ST5から強化できます。</p>" : `<p>${costText(cost)} · ${world.buildings[b.kind][3] + b.level * 4}秒</p><button data-do="upgrade" ${world.canPay(s, cost) ? "" : "disabled"}>レベルアップ</button>`}</div>`,
+  ${b.remaining ? `<p>${b.upgrading ? "強化中" : "建設中"} · あと${Math.ceil(b.remaining)}秒</p>` : b.level === 3 ? "<p>最大レベル</p>" : s.stage < 5 ? "<p>ST5から強化できます。</p>" : `<p>${costText(cost)} · ${world.buildings[b.kind][3] + b.level * 4}秒</p><button data-do="upgrade" >レベルアップ</button>`}</div>`,
     );
   } else if (placing) {
     const [name, st, cost, time, effect] = world.buildings[placing];
@@ -240,6 +293,7 @@ function render() {
       `<div class="detail"><strong>${name}</strong><p>${effect} · ST${st} · ${Math.max(2, time - s.discount)}秒</p><p>${costText(cost)}</p><button data-do="cancel-place">配置をやめる</button></div>`,
     );
   } else set("facility", "");
+  renderGuidance(s);
 }
 set(
   "gather",
@@ -250,6 +304,7 @@ set(
     )
     .join(""),
 );
+set("guide-reference", guideReference.map(([name, text]) => `<dt>${safe(name)}</dt><dd>${safe(text)}</dd>`).join(""));
 function changeTab(next) {
   tab = next;
   placing = order = null;
@@ -259,6 +314,7 @@ function changeTab(next) {
 }
 function open(mode) {
   modal = mode;
+  $("guidance").hidden = mode === "request";
   if (mode === "help")
     ui.dialog(
       "開拓の始め方",
@@ -314,6 +370,7 @@ $("dialog").addEventListener("change", async (event) => {
     try {
       data = save.importSave(data, await input.files[0].text(), localStorage);
       placing = selected = order = null;
+      operation = null;
       paused = false;
       map.home();
       open("settings");
@@ -360,13 +417,9 @@ document.addEventListener("click", (event) => {
       render();
       return;
     case "advance":
-      if (world.advance(s)) {
-        action(
-          true,
-          s.ended
+      if (attempt("advance", {}, () => world.advance(s), () => s.ended
             ? "王国が繁栄しました！ 自由に開拓できます。"
-            : "ST" + s.stage + " " + world.stages[s.stage - 1] + "へ！",
-        );
+            : "ST" + s.stage + " " + world.stages[s.stage - 1] + "へ！")) {
         commit();
         sound(data.settings.sfx, "reward");
       }
@@ -378,6 +431,39 @@ document.addEventListener("click", (event) => {
     return;
   }
   switch (button.dataset.do) {
+    case "guide": {
+      const value = button.dataset.value;
+      const kind = button.dataset.guide;
+      let focus = null;
+      if (kind === "build" && Object.hasOwn(world.buildings, value) && s.stage >= world.buildings[value][1]) {
+        changeTab("build");
+        placing = value;
+        selected = null;
+        focus = $("map");
+      } else if (kind === "upgrade") {
+        const [x,y] = value.split(",").map(Number);
+        changeTab("build");
+        selected = {x,y};
+        focus = $("facility");
+      } else if (kind === "tab") {
+        changeTab(value);
+        focus = $("actions");
+      } else if (kind === "gather") {
+        focus = $("gather").querySelector('[data-index="' + Number(value) + '"]');
+      } else if (kind === "deliver") {
+        focus = $("deliver");
+      } else if (kind === "goals") {
+        focus = $("advance");
+      }
+      render();
+      if (kind === "tab") focus = $("actions").querySelector("button") || $("actions");
+      if (kind === "upgrade") focus = $("facility").querySelector("button") || $("facility");
+      if (focus) {
+        focus.scrollIntoView({block:"nearest"});
+        focus.focus({preventScroll:true});
+      }
+      break;
+    }
     case "place":
       placing = placing === k ? null : k;
       selected = null;
@@ -390,26 +476,18 @@ document.addEventListener("click", (event) => {
       render();
       break;
     case "gather":
-      if (world.gather(s, i)) action(true, world.goods[i] + "を集めました。");
+      attempt("gather", {i}, () => world.gather(s, i), world.goods[i] + "を集めました。");
       break;
-    case "deliver": {
-      const amount = world.deliver(s);
-      action(amount > 0, `開拓事業へ${amount}納入しました。`);
+    case "deliver":
+      attempt("deliver", {}, () => world.deliver(s), amount => `開拓事業へ${amount}納入しました。`);
+      break;
+    case "trade": {
+      const buy = button.dataset.buy === "true", toOrder = button.dataset.order === "true";
+      attempt("trade", {i,buy,toOrder}, () => world.trade(s,i,buy,toOrder), "交易が成立しました。");
       break;
     }
-    case "trade":
-      action(
-        world.trade(
-          s,
-          i,
-          button.dataset.buy === "true",
-          button.dataset.order === "true",
-        ),
-        "交易が成立しました。",
-      );
-      break;
     case "train":
-      action(world.train(s, k), k + "の訓練を始めました。");
+      attempt("train", {type:k}, () => world.train(s,k), k + "の訓練を始めました。");
       break;
     case "command":
       if (mode === "attack" || mode === "retreat") {
@@ -426,15 +504,11 @@ document.addEventListener("click", (event) => {
         $("map").focus({ preventScroll: true });
       }
       break;
-    case "upgrade":
-      action(
-        world.upgrade(
-          s,
-          s.buildings.find((b) => b.x === selected?.x && b.y === selected?.y),
-        ),
-        "施設の強化を始めました。",
-      );
+    case "upgrade": {
+      const b = s.buildings.find((b) => b.x === selected?.x && b.y === selected?.y);
+      attempt("upgrade", {b}, () => world.upgrade(s,b), "施設の強化を始めました。");
       break;
+    }
     case "close":
       close();
       break;
@@ -525,6 +599,7 @@ document.addEventListener("click", (event) => {
         save.persist(updated, localStorage);
         data = updated;
         placing = selected = order = null;
+        operation = null;
         paused = false;
         map.home();
         open("settings");
