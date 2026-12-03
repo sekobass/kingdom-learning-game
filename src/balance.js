@@ -76,8 +76,12 @@ export function townMaintenance(s, level) {
   const total = Object.keys(limits).reduce((n,k)=>n+l(k),0);
   const extra = Math.max(0,total - (12 + s.stage * 8));
   const roads = Math.floor(extra * extra / 160);
-  const wood = Math.ceil((l("house")+l("stone")+l("store")+l("market")+l("school")+l("hospital")+2*l("castle")+l("bakery")+l("tower"))/4) + roads;
-  const stone = s.stage >= 2 ? Math.ceil((l("well")+l("store")+l("wall")+l("hospital")+2*l("castle"))/6)+Math.floor(roads/2) : 0;
+  const woodUnits = l("house")+l("stone")+l("store")+l("market")+l("school")+l("hospital")+2*l("castle")+l("bakery")+l("tower");
+  // The first settlement needs a chance to establish production. From ST2
+  // only complete groups of maintenance work incur a cost; normal upkeep starts at ST3.
+  const wood = s.stage === 1 ? 0 : (s.stage === 2 ? Math.floor(woodUnits/8) : Math.ceil(woodUnits/4)) + roads;
+  const stoneUnits = l("well")+l("store")+l("wall")+l("hospital")+2*l("castle");
+  const stone = s.stage === 1 ? 0 : (s.stage === 2 ? Math.floor(stoneUnits/6) : Math.ceil(stoneUnits/6))+Math.floor(roads/2);
   const gold = s.stage >= 4 ? Math.ceil((l("wood")+l("stone")+2*l("bakery")+l("store")+2*l("school")+3*l("hospital")+2*l("castle")+l("smith")+l("well"))/6)+roads : 0;
   return {wood,stone,gold,roads,total};
 }
