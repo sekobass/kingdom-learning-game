@@ -160,6 +160,7 @@ export function decode(raw) {
       ...d.world,
       peakPop: d.world.pop,
       serviceGrace: 180,
+      economyGrace:180,
       happy: Math.max(70, d.world.happy),
       nextEvent: d.world.seconds + 180,
     };
@@ -173,6 +174,16 @@ export function decode(raw) {
       migrationNotice: true,
       runHistoryStart: 0,
     };
+  }
+  // Older version-three saves lack economyGrace; preserve the complete town.
+  if (object(d.world) && d.world.economyGrace === undefined) {
+    d.world.economyGrace = 180;
+    d.world.serviceGrace = Math.max(d.world.serviceGrace || 0,180);
+    if (object(d.checkpoint)) {
+      d.checkpoint.economyGrace=180;
+      d.checkpoint.serviceGrace=Math.max(d.checkpoint.serviceGrace || 0,180);
+    }
+    d.migrationNotice=true;
   }
   const { world: w, learning: l, settings: s } = d;
   const validWorld = validWorldData(w);
