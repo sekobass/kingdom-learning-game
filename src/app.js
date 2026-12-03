@@ -23,6 +23,7 @@ let lots = 1,
 let paused = false,
   tab = "build",
   placing = null,
+  expandedKind = null,
   selected = null,
   order = null,
   modal = null;
@@ -201,7 +202,19 @@ function select(x, y) {
       },
       name + "の建設を始めました。",
     );
-  } else render();
+  } else {
+    const b=s.buildings.find(b=>b.x===x&&b.y===y);
+    if(b) {
+      changeTab("build");
+      selected={x,y};
+      expandedKind=b.kind;
+      render();
+      $("facility")?.scrollIntoView({block:"nearest"});
+    } else {
+      expandedKind=null;
+      render();
+    }
+  }
 }
 function report(s) {
   const composition = world.enemyComposition(s);
@@ -297,32 +310,47 @@ function deliveryDialog(s) {
     return `<button data-do="deliver-quantity" data-value="${v}" ${amount<=0?"disabled":""}><strong>${label}：${amount}</strong><small>納入後 ${held-amount} 残る${held-amount<reserve?"（備蓄不足に注意）":""}</small></button>`;
   }).join("")}</div>`);
 }
+// Only one category is expanded. The details are rendered in its own row
+// so the list never requires a trip to the bottom to manage a building.
 function renderBuildingMenu(s) {
-  const entries = Object.entries(world.buildings);
-  const available = entries.filter(([, [, st]]) => st <= s.stage);
-  const locked = entries.filter(([, [, st]]) => st > s.stage);
-  const rows = available.map(([kind, [name, , , time]]) => {
-    const c = world.buildingCount(s, kind);
-    const cost = world.buildCost(s, kind);
-    const effect = world.buildingEffect(kind);
-    const capped = c.count >= c.limit;
-    const status = capped
-      ? "上限到達" + (c.next ? "・次 ST" + c.next : "")
-      : c.building ? "建設中 " + c.building + "軒" : "";
-    const costLabel = costText(cost);
-    return `<button class="building-row${capped ? " is-capped" : ""}" data-do="place" data-kind="${kind}" aria-pressed="${placing === kind}" title="${safe(effect)}・${safe(costLabel)}・${Math.max(2,time-s.discount)}秒">
-      <span class="item-icon" aria-hidden="true">${icons[kind]}</span>
-      <span class="building-row-body">
-        <span class="building-row-top"><strong>${safe(name)}</strong><span class="building-count">${c.count}/${c.limit}軒</span></span>
-        <span class="building-effect">${safe(effect)}</span>
-        <span class="building-row-bottom"><span class="building-cost">${safe(shorthand(cost))} · ${Math.max(2,time-s.discount)}秒</span>${status ? `<span class="building-status">${safe(status)}${capped && c.building ? "・建設中 "+c.building+"軒" : ""}</span>` : ""}</span>
-      </span></button>`;
-  }).join("");
-  const lockedRows = locked.map(([kind,[name,st]]) =>
-    `<div class="locked-building"><span class="item-icon" aria-hidden="true">${icons[kind]}</span><span>${safe(name)}</span><span class="locked-stage">ST${st}で解放</span></div>`).join("");
+  const entries=Object.entries(world.buildings);
+  const available=entries.filter(([, [,st]])=>st<=s.stage);
+  const locked=entries.filter(([, [,st]])=>st>s.stage);
+  const row=([kind,[name,st]],isLocked=false)=>{
+    const c=world.buildingCount(s,kind), open=expandedKind===kind;
+    return `<div class="facility-entry${open?" expanded":""}" data-facility="${kind}">
+      <button class="${isLocked?"locked-building building-row is-locked":"building-row"+(c.count>=c.limit?" is-capped":"")}" data-do="facility-toggle" data-kind="${kind}" aria-expanded="${open}" ${open?'aria-controls="facility"':""}>
+        <span class="item-icon" aria-hidden="true">${icons[kind]}</span>
+        <strong class="facility-name">${safe(name)}</strong>
+        <span class="building-count">${isLocked?"ST"+st+"で解放":c.count+"/"+c.limit+"軒"}</span>
+        <span class="facility-chevron" aria-hidden="true">${open?"▴":"▾"}</span>
+      </button>
+      ${open?'<div id="facility" class="facility-panel"></div>':""}
+    </div>`;
+  };
   return `<div class="build-list-heading"><strong>施設一覧</strong><small>解放済み ${available.length}/${entries.length}種類</small></div>
-    <div class="building-catalog">${rows}</div>
-    ${locked.length ? `<div id="locked-buildings"><small>これから解放される施設</small>${lockedRows}</div>` : ""}`;
+    <div class="building-catalog">${available.map(e=>row(e)).join("")}</div>
+    ${locked.length?`<div id="locked-buildings"><small>これから解放される施設</small>${locked.map(e=>row(e,true)).join("")}</div>`:""}`;
+}
+function renderFacility(s,kind) {
+  const [name,st,,time]=world.buildings[kind];
+  const c=world.buildingCount(s,kind), cost=world.buildCost(s,kind);
+  const list=s.buildings.filter(b=>b.kind===kind);
+  const b=list.find(b=>b.x===selected?.x&&b.y===selected?.y);
+  const effect=world.buildingEffect(kind);
+  if(s.stage<st) return `<p>${safe(effect)}</p><p>ST${st}で建設できるようになります。</p>`;
+  const construction=`<p>${safe(effect)}</p><p class="facility-cost">建設費：${safe(costText(cost))} · ${Math.max(2,time-s.discount)}秒</p>
+    ${c.count>=c.limit?`<p class="building-status">建設上限に到達${c.next?"・ST"+c.next+"で増加":""}</p>`:""}
+    ${c.building?`<p>建設中：${c.building}軒</p>`:""}
+    <div class="facility-buttons">${placing===kind?'<button data-do="cancel-place">配置をやめる</button><button data-do="go-map">地図へ</button>':`<button data-do="place" data-kind="${kind}" ${c.count>=c.limit?"disabled":""}>建設する</button>`}</div>`;
+  const choice=list.length?`<label class="facility-selector">既存の施設を選択<select id="facility-instance"><option value="" ${!b?"selected":""}>施設を選ぶ</option>${list.map((v,i)=>`<option value="${v.x},${v.y}" ${v===b?"selected":""}>${i+1}号 Lv.${v.level}（${v.x+1},${v.y+1}）${v.remaining?v.upgrading?" 強化中":" 建設中":""}</option>`).join("")}</select></label>`:"";
+  const management=b&&placing!==kind?`<div class="facility-management"><strong>${safe(name)} Lv.${b.level}（${b.x+1},${b.y+1}）</strong>
+    ${b.remaining?`<p>${b.upgrading?"強化中":"建設中"} · あと${Math.ceil(b.remaining)}秒</p>`:b.level===3?"<p>最大レベル</p>":s.stage<5?"<p>ST5から強化できます。</p>":`<p>強化費：${safe(costText(world.upgradeCost(b)))} · ${time+b.level*4}秒</p>`}
+    <div class="facility-buttons">${!b.remaining&&b.level<3&&s.stage>=5?'<button data-do="upgrade">レベルアップ</button>':""}<button data-do="demolish-preview">取り壊す</button></div>
+    ${!b.remaining&&b.level<3&&s.stage>=5?forecastHtml(world.buildingForecast(s,kind,b)):""}
+  </div>`:"";
+  const preview=(placing===kind||!b)&&c.count<c.limit?forecastHtml(world.buildingForecast(s,kind)):"";
+  return construction+choice+management+preview;
 }
 function render() {
   $("title-screen").hidden = !onTitle;
@@ -477,25 +505,8 @@ function render() {
   ${world.productionNow(s, m)[2] <= m.upkeep + s.training.length || world.productionNow(s, m)[3] <= m.goldUpkeep ? '<p class="feedback">注意：兵士を増やすと食料や金貨の支出が増えます。備蓄と収支を確認しましょう。</p>' : ""}`,
     );
   }
-  const b = s.buildings.find((b) => b.x === selected?.x && b.y === selected?.y);
-  if (b) {
-    const [name] = world.buildings[b.kind],
-      effect = world.buildingEffect(b.kind),
-      cost = world.upgradeCost(b);
-    set(
-      "facility",
-      `<div class="detail"><strong>${name} Lv.${b.level}</strong>${effect}
-  ${b.remaining ? `<p>${b.upgrading ? "強化中" : "建設中"} · あと${Math.ceil(b.remaining)}秒</p>` : b.level === 3 ? "<p>最大レベル</p>" : s.stage < 5 ? "<p>ST5から強化できます。</p>" : `<p>${costText(cost)} · ${world.buildings[b.kind][3] + b.level * 4}秒</p><button data-do="upgrade" >レベルアップ</button>`}${!b.remaining && b.level<3 && s.stage>=5?forecastHtml(world.buildingForecast(s,b.kind,b)):""}<button data-do="demolish-preview">取り壊す</button></div>`,
-    );
-  } else if (placing) {
-    const [name, st, , time] = world.buildings[placing],
-      cost = world.buildCost(s, placing),
-      effect = world.buildingEffect(placing);
-    set(
-      "facility",
-      `<div class="detail"><strong>${name}</strong><p>${effect} · ST${st} · ${Math.max(2, time - s.discount)}秒</p><p>${costText(cost)}</p>${forecastHtml(world.buildingForecast(s,placing))}<button data-do="cancel-place">配置をやめる</button></div>`,
-    );
-  } else set("facility", "");
+  if(tab==="build" && expandedKind && $("facility"))
+    set("facility",renderFacility(s,expandedKind));
   const waiting = Math.ceil(s.cooldown);
   const ready = data.learning.active && !data.learning.active.result;
   $("gather-status").textContent = waiting
@@ -524,7 +535,7 @@ set(
 );
 function changeTab(next) {
   tab = next;
-  placing = order = null;
+  placing = order = selected = expandedKind = null;
   document
     .querySelectorAll("[data-tab]")
     .forEach((b) => b.setAttribute("aria-pressed", b.dataset.tab === tab));
@@ -547,7 +558,7 @@ function startGame(newGame = false) {
   collapseShown = false;
   onTitle = false;
   paused = false;
-  placing = selected = order = null;
+  placing = selected = order = expandedKind = null;
   operation = null;
   changeTab("build");
   render();
@@ -570,7 +581,7 @@ function returnTitle() {
   if (!commit()) return;
   onTitle = true;
   paused = false;
-  placing = selected = order = null;
+  placing = selected = order = expandedKind = null;
   operation = null;
   render();
   window.scrollTo(0, 0);
@@ -640,7 +651,7 @@ $("dialog").addEventListener("change", async (event) => {
   if (input.id === "import-file" && input.files[0]) {
     try {
       data = save.importSave(data, await input.files[0].text(), localStorage);
-      placing = selected = order = null;
+      placing = selected = order = expandedKind = null;
       operation = null;
       paused = false;
       map.home();
@@ -654,6 +665,16 @@ $("dialog").addEventListener("change", async (event) => {
   }
 });
 document.addEventListener("change", (event) => {
+  if (event.target.id === "facility-instance") {
+    const value=event.target.value;
+    placing=order=null;
+    if(value) {
+      const [x,y]=value.split(",").map(Number);
+      selected={x,y};
+    } else selected=null;
+    render();
+    $("facility-instance")?.focus({preventScroll:true});
+  }
   if (event.target.id === "trade-lots") {
     lots = Number(event.target.value);
     render();
@@ -812,14 +833,14 @@ document.addEventListener("click", (event) => {
         s.stage >= world.buildings[value][1]
       ) {
         changeTab("build");
-        placing = value;
+        placing = expandedKind = value;
         selected = null;
         focus = $("map");
       } else if (kind === "upgrade") {
         const [x, y] = value.split(",").map(Number);
         changeTab("build");
         selected = { x, y };
-        focus = $("facility");
+        expandedKind=s.buildings.find(b=>b.x===x&&b.y===y)?.kind??null;
       } else if (kind === "tab") {
         changeTab(value);
         focus = $("actions");
@@ -836,19 +857,33 @@ document.addEventListener("click", (event) => {
       if (kind === "tab")
         focus = $("actions").querySelector("button") || $("actions");
       if (kind === "upgrade")
-        focus = $("facility").querySelector("button") || $("facility");
+        focus = $("facility")?.querySelector("button") || $("facility");
       if (focus) {
         focus.scrollIntoView({ block: "nearest" });
         focus.focus({ preventScroll: true });
       }
       break;
     }
-    case "place":
-      placing = placing === k ? null : k;
-      selected = null;
-      order = null;
+    case "facility-toggle": {
+      const wasOpen=expandedKind===k;
+      placing=order=null;
+      expandedKind=wasOpen?null:k;
+      const first=wasOpen?null:s.buildings.find(b=>b.kind===k);
+      selected=first?{x:first.x,y:first.y}:null;
       render();
-      if (placing) $("map").focus({ preventScroll: true });
+      $("actions").querySelector('[data-do="facility-toggle"][data-kind="'+k+'"]')?.focus({preventScroll:true});
+      break;
+    }
+    case "place":
+      expandedKind=placing=k;
+      selected=order=null;
+      render();
+      $("map").scrollIntoView({block:"nearest"});
+      $("map").focus({preventScroll:true});
+      break;
+    case "go-map":
+      $("map").scrollIntoView({block:"nearest"});
+      $("map").focus({preventScroll:true});
       break;
     case "cancel-place":
       placing = null;
@@ -989,7 +1024,7 @@ document.addEventListener("click", (event) => {
     case "suggest":
       close();
       changeTab("build");
-      placing = k;
+      placing = expandedKind = k;
       render();
       $("map").focus();
       break;
@@ -1038,7 +1073,7 @@ document.addEventListener("click", (event) => {
       try {
         save.persist(updated, localStorage);
         data = updated;
-        placing = selected = order = null;
+        placing = selected = order = expandedKind = null;
         operation = null;
         paused = false;
         map.home();
