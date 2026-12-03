@@ -93,6 +93,7 @@ try {
     await page.locator("#guide-next button").click();
     assert.match(await page.locator("#map-hint").textContent(), /畑を建てる/);
     await page.locator('[data-do="cancel-place"]').click();
+    await page.locator('[data-do="facility-toggle"][data-kind="farm"]').click();
     assert.ok(
       await page
         .locator("#guidance")
@@ -113,7 +114,7 @@ try {
     assert.ok(await catalog.evaluate(el => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth));
     assert.equal(await page.locator("#locked-buildings").isVisible(), true);
     assert.equal(await page.locator("#locked-buildings .locked-building").count(), 13);
-    assert.match(await page.locator("#locked-buildings").textContent(), /井戸ST2で解放/);
+    assert.match(await page.locator("#locked-buildings").textContent(), /井戸\s*ST2で解放/);
     assert.equal(await page.locator('[data-do="toggle-locked-buildings"]').count(), 0);
     assert.ok(await page.locator("#locked-buildings").evaluate(el=>el.scrollHeight<=el.clientHeight && el.scrollWidth<=el.clientWidth));
     assert.match(await catalog.locator('[data-kind="house"]').textContent(), /[0-9]+\/3軒/);
