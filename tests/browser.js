@@ -381,6 +381,20 @@ try {
   const titlePage = await browser.newPage({viewport:{width:390,height:844}});
   await titlePage.clock.install();
   await titlePage.goto(url);
+  // Verify text contrast, including the unavailable Continue button.
+  const titleContrast = await titlePage.locator(".title-panel button").evaluateAll(buttons => {
+    const luminance = css => {
+      const channels = css.match(/\d+(?:\.\d+)?/g).slice(0,3).map(Number).map(v=>v/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);
+      return channels[0]*0.2126 + channels[1]*0.7152 + channels[2]*0.0722;
+    };
+    return buttons.map(button => {
+      const style = getComputedStyle(button);
+      const a = luminance(style.color), b = luminance(style.backgroundColor);
+      return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
+    });
+  });
+  assert.ok(titleContrast.every(ratio=>ratio>=4.5), "Title button contrast: "+titleContrast.join(", "));
+  await titlePage.screenshot({path:"test-results/title-mobile.png"});
   assert.equal(await titlePage.locator("#title-continue").isDisabled(), true);
   await titlePage.locator("#title-new").click();
   await titlePage.getByRole("button", { name:"開拓を始める" }).click();
