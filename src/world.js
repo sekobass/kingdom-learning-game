@@ -164,17 +164,15 @@ export function buildCost(s, kind) {
   const count = s.buildings.filter((b) => b.kind === kind).length;
   // A larger town must pay for infrastructure as well as construction.
   const surcharge = 0.18 * count;
-  const storage = metrics(s).storage;
-  return buildings[kind][2].map((amount) =>
-    Math.min(Math.ceil(amount * (1 + surcharge)), Math.max(amount, Math.floor(storage * 0.85))),
-  );
+  return buildings[kind][2].map((amount) => Math.ceil(amount * (1 + surcharge)));
 }
 export function buildingEffect(kind) {
   const service = serviceRules[kind];
+  if (kind==="well") return `1レベルで${service.people}人分の水を供給。住民と農業に必要`;
   if (service)
     return `1レベルで${service.people}人に対応。充足時の目標満足度＋${service.benefit}`;
   if (baseProduction[kind])
-    return `1レベルで${goods[productionResource[kind]]} +${baseProduction[kind]}／5秒`;
+    return `1レベルで${goods[productionResource[kind]]} +${baseProduction[kind]}／5秒${["farm","bakery"].includes(kind)?"・水需要増加":""}`;
   const effect = {
     wall: "防御力＋4／レベル",
     tower: "防御力＋2・侵攻予告＋8秒／レベル",
@@ -223,7 +221,7 @@ export function moodForecast(
       ratio * rule.benefit - (1 - ratio) * rule.shortage,
     );
     row(
-      `${buildings[rule.kind][0]}：${rule.capacity}人分／必要${demand}人分`,
+      `${buildings[rule.kind][0]}：${rule.capacity}人分／必要${demand}人分${rule.kind==="well"?"（畑・パン屋を含む）":""}`,
       s.serviceGrace > 0 ? Math.max(0, value) : value,
       rule.kind,
     );
@@ -513,7 +511,7 @@ export function buildingForecast(s,kind,b=null,remove=false) {
     else { copy.buildings[index].level++; copy.buildings[index].remaining=0; copy.buildings[index].upgrading=false; }
   } else copy.buildings.push({kind,level:1,remaining:0,upgrading:false});
   const before=metrics(s), after=metrics(copy);
-  const futurePop=Math.max(s.pop,after.cap);
+  const futurePop=Math.max(4,after.cap,copy.army.length+copy.training.length);
   const future={...copy,pop:futurePop,foodDebt:3,economyGrace:0,serviceGrace:0};
   const futureMetrics=metrics(future);
   return {
