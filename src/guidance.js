@@ -331,6 +331,9 @@ export function advice(s) {
         go("gameover", 0, "結果を確認"),
       ),
     ];
+  const woodTime=w.woodCollapseRemaining(s);
+  if(woodTime!==null)
+    push(note("木材が0です。あと"+woodTime+"秒で最も古い民家が倒壊します。木材を確保しましょう。",collect(0)));
   if (s.happy < 55)
     push(
       note(
