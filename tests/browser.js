@@ -83,7 +83,7 @@ try {
     await page.goto(url);
     await page.locator("#title-new").click();
     await page.getByRole("button", { name: "開拓を始める" }).click();
-    assert.equal(await page.locator("h1").textContent(), "小さな集落");
+    assert.equal(await page.locator("#kingdom").textContent(), "小さな集落");
     // Advice and failure details must remain readable at every tested viewport.
     await page.locator("#guidance").waitFor();
     assert.match(await page.locator("#guide-next").textContent(), /食料/);
