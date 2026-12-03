@@ -17,7 +17,7 @@ export const gatherCooldown = 30;
 export const gatherStudyBonus = 15;
 // Name, stage, cost in resource order, seconds, player-facing effect.
 export const buildings = {
-  house: ["民家", 1, [20, 0, 0, 0], 8, "人口上限 +5"],
+  house: ["民家", 1, [20, 0, 0, 0], 8, "人口上限 +5・補修 木材1／5秒（1軒）"],
   farm: ["畑", 1, [18, 0, 0, 0], 10, "食料を生産"],
   wood: ["木こり小屋", 1, [12, 0, 0, 0], 8, "木材を生産"],
   well: ["井戸", 2, [15, 12, 0, 0], 10, "満足度 +8"],
