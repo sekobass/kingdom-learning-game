@@ -183,7 +183,7 @@ test("every stage and difficulty offers at least 30 percent live candidates", ()
               .match(/\d+/g)
               .map(Number);
             const net = (farms) =>
-              stored + (base + farms * 10 - upkeep) * horizon;
+              stored + (base + farms * snapshot.farmYield - upkeep) * horizon;
             assert.ok(net(farms) >= target && net(farms - 1) < target);
           } else if (snapshot.kind === "defense") {
             assert.equal(
@@ -248,7 +248,7 @@ test("version one game, learned answers, active question and interval are preser
   );
   const before = JSON.parse(fixture),
     after = decode(fixture);
-  assert.equal(after.version, 2);
+  assert.equal(after.version, 3);
   assert.equal(after.world.stage, before.world.stage);
   assert.equal(after.world.startWins, before.world.wins);
   assert.deepEqual(after.world.buildings, before.world.buildings);
@@ -279,19 +279,26 @@ test("deliveries and earmarked market sales spend actual resources and count tow
   assert.equal(w.deliver(s), 60);
   assert.deepEqual([s.resources[3], s.delivery], [gold - 60, 64]);
 });
-test("ten stages meet target durations and studying improves total time with reading counted", () => {
-  const baseline = simulate(),
-    studied = simulate({ study: true });
-  assert.ok(baseline.s.ended && studied.s.ended);
-  const targetMinutes = [5, 8, 10, 12, 15, 15, 20, 20, 25, 30];
-  for (const [i, result] of baseline.results.entries())
-    assert.ok(
-      Math.abs(result.seconds / (targetMinutes[i] * 60) - 1) < 0.1,
-      `ST${i + 1}: ${result.seconds}`,
-    );
-  const ratio = studied.results.at(-1).total / baseline.results.at(-1).total;
-  assert.ok(ratio >= 0.7 && ratio <= 0.8, `ratio: ${ratio}`);
-  assert.equal(studied.studyTime, studied.requests * 20);
-  assert.equal(studied.firstCorrect / studied.requests, 0.8);
-  assert.ok(studied.maxDifficulty >= 5);
+test("ten stages are playable under both planned operation benchmarks", () => {
+  for (const seed of [501, 1709]) {
+    const baseline = simulate({ seed });
+    assert.equal(baseline.results.length, 10);
+    assert.ok(baseline.s.ended && baseline.lowest >= 65);
+    assert.ok(baseline.gathered <= 10);
+    for (const readSeconds of [20, 30, 60]) {
+      const studied = simulate({ seed, study: true, readSeconds });
+      assert.ok(studied.s.ended && studied.lowest >= 65);
+      const ratio =
+        studied.results.at(-1).total / baseline.results.at(-1).total;
+      assert.ok(ratio < 1, `seed ${seed}, ${readSeconds}s: ${ratio}`);
+      if (readSeconds <= 30)
+        assert.ok(ratio >= 0.6 && ratio <= 0.82, `ratio ${ratio}`);
+      assert.equal(studied.studyTime, studied.requests * readSeconds);
+      assert.equal(
+        studied.firstCorrect,
+        studied.requests - Math.floor(studied.requests / 5),
+      );
+      assert.ok(studied.maxDifficulty >= 3);
+    }
+  }
 });

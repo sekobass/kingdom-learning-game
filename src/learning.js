@@ -3,7 +3,7 @@ import { requestPools, questionFor } from "./live-questions.js";
 export const firstRequest = 60;
 export const defaultFrequency = 120;
 export const frequencies = [0, 60, 120, 180, 240, 300];
-import { add, shortenGatherCooldown } from "./world.js";
+import { collapse, add, shortenGatherCooldown, metrics } from "./world.js";
 import { maxHintStage } from "./visual-hints.js";
 
 export const settingsDefault = () => ({
@@ -39,7 +39,12 @@ export function daily(d) {
 }
 export function offer(d, rng = Math.random) {
   const l = d.learning;
-  if (l.active || !d.settings.frequency || d.world.seconds < l.next)
+  if (
+    collapse(d.world) ||
+    l.active ||
+    !d.settings.frequency ||
+    d.world.seconds < l.next
+  )
     return null;
   const { authored, live } = requestPools(d);
   const isLive = l.sinceLive >= 2 || !authored.length;
@@ -130,7 +135,7 @@ function evaluate(d, q) {
 export function answer(d, index) {
   const l = d.learning,
     entry = l.active;
-  if (!entry || entry.result) return null;
+  if (collapse(d.world) || !entry || entry.result) return null;
   const q = questionFor(entry);
   if (!Number.isInteger(index) || index < 0 || index >= q.options.length)
     return null;
@@ -157,15 +162,38 @@ export function answer(d, index) {
   ) {
     const ratio = entry.result === "first" ? 1 : 0.7;
     const r = q.reward;
-    const previous = d.world.resources[r.resource];
-    add(d.world, r.resource, Math.floor(r.amount * ratio));
-    entry.reward = d.world.resources[r.resource] - previous;
+    const amount = Math.floor(r.amount * ratio);
+    const stock = d.world.resources,
+      cap = metrics(d.world).storage;
+    const best = stock.indexOf(Math.min(...stock));
+    const resource =
+      cap - stock[r.resource] < amount / 2 &&
+      cap - stock[best] > cap - stock[r.resource]
+        ? best
+        : r.resource;
+    const previous = stock[resource];
+    add(d.world, resource, amount);
+    entry.reward = stock[resource] - previous;
+    entry.rewardResource = resource;
     d.world.discount = Math.max(
       d.world.discount,
       Math.floor(r.discount * ratio),
     );
     entry.bonus = Math.floor(r.boost * ratio);
     d.world.boost = Math.max(d.world.boost, entry.bonus);
+    const happy = entry.result === "first" ? 2 : 1;
+    const before = d.world.happy;
+    d.world.happy = Math.min(100, d.world.happy + happy);
+    entry.moodReward = d.world.happy - before;
+    if (d.world.stage >= 4)
+      d.world.merchantTimer = Math.max(d.world.merchantTimer, 25);
+    d.world.stageCorrect = true;
+    d.world.bonus = Math.max(d.world.bonus, 45);
+    d.stageRewards.push({
+      resource,
+      amount: entry.reward,
+      happy: entry.moodReward,
+    });
     shortenGatherCooldown(d.world);
     d.claimed.push(q.id);
   }

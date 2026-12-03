@@ -17,14 +17,20 @@
         </div>
       </div>
       <nav aria-label="メニュー">
-        <button id="return-title" aria-label="タイトルへ戻る" hidden>⌂<span> タイトルへ</span></button>
+        <button id="return-title" aria-label="タイトルへ戻る" hidden>
+          ⌂<span> タイトルへ</span>
+        </button>
         <button id="help" aria-label="遊び方">❔<span> 遊び方</span></button
         ><button id="records" aria-label="学習記録">
           ▥<span> 学習記録</span></button
         ><button id="settings" aria-label="設定">⚙<span> 設定</span></button>
       </nav>
     </header>
-    <section id="title-screen" class="title-screen" aria-labelledby="title-heading">
+    <section
+      id="title-screen"
+      class="title-screen"
+      aria-labelledby="title-heading"
+    >
       <div class="title-panel">
         <div class="title-crest" aria-hidden="true">♜</div>
         <h1 id="title-heading">王国開拓物語</h1>
@@ -57,6 +63,12 @@
             <span>◆ 開拓地</span><span id="coords">12, 9</span>
           </div>
           <button id="request" class="dispatch" hidden>✉ 住民からの依頼</button>
+          <button id="events" class="dispatch event-dispatch" hidden>
+            王国イベント
+          </button>
+          <button id="gameover" class="dispatch event-dispatch" hidden>
+            王国が崩壊しました
+          </button>
           <div class="map-controls">
             <button id="home" title="地図を中央へ" aria-label="地図を中央へ">
               ⌖</button
@@ -68,13 +80,21 @@
         <section class="gather">
           <div>
             <strong>手動で集める</strong
-            ><small>手動調達は全資源共通で10秒に1回。依頼に正解すると待ち時間が最大5秒短くなります。</small>
+            ><small
+              >手動調達は全資源共通で10秒に1回。依頼に正解すると待ち時間が最大5秒短くなります。</small
+            >
             <p id="gather-status" class="gather-status"></p>
-            <button id="gather-study" hidden>依頼を解いて待ち時間を短くする</button>
+            <button id="gather-study" hidden>
+              依頼を解いて待ち時間を短くする
+            </button>
           </div>
           <div id="gather"></div>
         </section>
-        <section class="card guidance" id="guidance" aria-labelledby="guide-heading">
+        <section
+          class="card guidance"
+          id="guidance"
+          aria-labelledby="guide-heading"
+        >
           <h2 id="guide-heading">王国の発展アドバイス</h2>
           <div class="guide-next">
             <h3>今、一番おすすめの行動</h3>
@@ -125,7 +145,9 @@
         </section>
       </aside>
     </main>
-    <footer id="game-footer" hidden><span id="saved"></span><span>王国開拓物語</span></footer>
+    <footer id="game-footer" hidden>
+      <span id="saved"></span><span>王国開拓物語</span>
+    </footer>
     <div id="toast" aria-live="polite"></div>
     <dialog id="dialog" aria-labelledby="dialog-title">
       <div id="dialog-content"></div>
