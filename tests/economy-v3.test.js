@@ -4,6 +4,7 @@ import * as w from "../src/world.js";
 import { fresh, decode } from "../src/save.js";
 import { advice } from "../src/guidance.js";
 import { simulate } from "./simulation.js";
+import * as learn from "../src/learning.js";
 
 const finished=(kind,x=13,y=9,level=1)=>({kind,x,y,level,remaining:0,upgrading:false});
 const run=(s,seconds)=>{for(let n=0;n<seconds*4;n++)w.tick(s,.25)};
@@ -128,4 +129,55 @@ test("each completed house consumes one wood per five seconds from ST1",()=>{
   s.boost=30;
   assert.equal(w.productionNow(s)[0],6);
   assert.equal(w.metrics(s).town.housingWood,2);
+});
+
+test("wood at zero for 60 consecutive seconds destroys oldest completed house only",()=>{
+  const s=w.createWorld();
+  const old=finished("house",13), next=finished("house",14), newest=finished("house",15);
+  s.buildings=[old,next,newest,finished("farm",16,9,3)];
+  s.pop=16;s.resources=[0,100,120,100];
+  s.nextEvent=1e6;
+  run(s,59);
+  assert.equal(s.resources[0],0);
+  assert.equal(s.housesLostToWood,0);
+  assert.equal(w.woodCollapseRemaining(s),1);
+  run(s,1);
+  assert.equal(s.housesLostToWood,1);
+  assert.deepEqual(s.buildings.filter(b=>b.kind==="house"),[next,newest]);
+  assert.equal(w.woodCollapseRemaining(s),60);
+  run(s,60);
+  assert.equal(s.housesLostToWood,2);
+  assert.ok(!s.buildings.includes(next));
+  assert.ok(s.resources[0]>=0);
+});
+test("any replenishment resets countdown, saves preserve progress and old saves start clean",()=>{
+  const d=fresh(),s=d.world;
+  s.buildings=[finished("house",13),finished("farm",14,9,3)];
+  s.resources=[0,100,120,100];s.nextEvent=1e6;
+  run(s,40);
+  assert.equal(s.woodZeroSeconds,40);
+  const restored=decode(JSON.stringify(d));
+  assert.equal(restored.world.woodZeroSeconds,40);
+  assert.ok(w.gather(restored.world,0));
+  assert.equal(restored.world.woodZeroSeconds,0);
+  w.add(restored.world,0,-100);
+  assert.equal(restored.world.resources[0],0);
+  run(restored.world,59);
+  assert.equal(restored.world.housesLostToWood,0);
+  run(restored.world,1);
+  assert.equal(restored.world.housesLostToWood,1);
+  delete d.world.woodZeroSeconds;delete d.world.housesLostToWood;
+  d.world.boost=135;
+  const legacy=decode(JSON.stringify(d));
+  assert.equal(legacy.world.woodZeroSeconds,0);
+  assert.equal(legacy.world.boost,60);
+});
+test("first correct answer grants 60 seconds and assisted answer 42 seconds",()=>{
+  for(const assisted of [false,true]){
+    const d=fresh();d.world.seconds=60;
+    const q=learn.offer(d,()=>0);
+    if(assisted)learn.hint(d);
+    assert.equal(learn.answer(d,q.answer),assisted?"assisted":"first");
+    assert.equal(d.world.boost,assisted?42:60);
+  }
 });
