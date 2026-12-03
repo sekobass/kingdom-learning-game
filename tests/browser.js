@@ -120,12 +120,29 @@ try {
     assert.equal(await page.locator("body").evaluate(el => el.scrollWidth), width);
     if ([1920,1024,390].includes(width))
       await page.locator(".workshop").screenshot({path:"test-results/build-menu-"+width+".png"});
-    const house = page.locator("[data-kind=house]").first(),
+    const house = page.locator('[data-do="facility-toggle"][data-kind="house"]'),
       map = page.locator("#map");
+    assert.equal(await page.locator("#facility").count(),0);
     await house.click();
+    assert.equal(await house.getAttribute("aria-expanded"),"true");
+    assert.equal(await page.locator('[data-facility="house"] > #facility').count(),1);
     assert.match(await page.locator("#facility").textContent(),/完成後の資源収支/);
     assert.match(await page.locator("#facility").textContent(),/住宅が埋まった場合/);
     assert.ok(await page.locator(".economy-preview").evaluate(el=>el.scrollWidth<=el.clientWidth));
+    const farm=page.locator('[data-do="facility-toggle"][data-kind="farm"]');
+    await farm.click();
+    assert.equal(await house.getAttribute("aria-expanded"),"false");
+    assert.equal(await page.locator('[data-facility="farm"] > #facility').count(),1);
+    await farm.click();
+    assert.equal(await page.locator("#facility").count(),0);
+    const locked=page.locator('[data-do="facility-toggle"][data-kind="well"]');
+    await locked.click();
+    assert.equal(await page.locator('[data-facility="well"] > #facility').count(),1);
+    assert.equal(await page.locator('#facility [data-do="place"]').count(),0);
+    await locked.click();
+    await house.click();
+    await page.locator('#facility [data-do="place"]').click();
+    assert.match(await page.locator("#map-hint").textContent(),/民家を建てる/);
     await map.scrollIntoViewIfNeeded();
     const box = await map.boundingBox();
     if (width < 1200)
@@ -141,6 +158,8 @@ try {
       .locator("#toast")
       .filter({ hasText: "民家の建設を始めました。" })
       .waitFor();
+    assert.equal(await page.locator('[data-facility="house"] #facility [data-do="demolish-preview"]').count(),1);
+    assert.equal(await page.locator('#facility-instance option').count(),2);
     const sample = () =>
       map.evaluate((c) => {
         const { a, e, f } = c.getContext("2d").getTransform();
