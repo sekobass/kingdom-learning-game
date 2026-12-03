@@ -242,9 +242,9 @@ export function moodForecast(
   const industry = level(s,"wood") + 2*level(s,"stone") + level(s,"bakery") + level(s,"market");
   const allowance = 4 + Math.ceil(s.pop/8) + 3*level(s,"decor");
   const pollution = Math.min(24, Math.max(0, industry-allowance));
-  if (pollution) row("生産施設の増えすぎによる環境悪化", -pollution, "environment");
+  if (pollution) row("生産施設の増えすぎによる環境悪化", s.economyGrace > 0 ? -Math.min(6,pollution) : -pollution, "environment");
   const burden = Math.min(18, Math.ceil(m.town.roads/3));
-  if (burden) row("大きすぎる町の道路・施設維持負担", -burden, "town");
+  if (burden) row("大きすぎる町の道路・施設維持負担", s.economyGrace > 0 ? 0 : -burden, "town");
   for (const i of [0,1,3]) {
     const spend = m.consumption[i], net = production[i] - spend;
     if (net < 0 && s.resources[i] < spend*2)
@@ -377,8 +377,8 @@ export function checkAction(s, op, args = {}) {
     }
     case "demolish": {
       if (!b || !s.buildings.includes(b)) return [issue("取り壊す建物を選びましょう。")];
-      if (b.kind === "house" && !b.remaining && s.pop > metrics(s).cap - b.level*5)
-        return [issue("住民の住む場所が足りなくなるため、今は取り壊せません。人口を減らすか民家を用意してください。")];
+      if (b.kind === "house" && (!b.remaining || b.upgrading) && metrics(s).cap - b.level*5 < Math.max(4,s.army.length+s.training.length))
+        return [issue("兵士を含めた最低限の住宅が必要です。この民家は今は取り壊せません。")];
       return [];
     }
     case "gather":
@@ -514,7 +514,7 @@ export function buildingForecast(s,kind,b=null,remove=false) {
   } else copy.buildings.push({kind,level:1,remaining:0,upgrading:false});
   const before=metrics(s), after=metrics(copy);
   const futurePop=Math.max(s.pop,after.cap);
-  const future={...copy,pop:futurePop};
+  const future={...copy,pop:futurePop,foodDebt:3,economyGrace:0,serviceGrace:0};
   const futureMetrics=metrics(future);
   return {
     net:after.production.map((v,i)=>v-after.consumption[i]),
@@ -764,7 +764,11 @@ export function tick(s, dt) {
     s.collapseReasons = forecast.rows.filter((r) => r.value < 0);
     return pulseReport;
   }
-  if (s.pop < m.cap && s.resources[2] > m.upkeep * 2 && s.happy >= 65) {
+  if (s.pop > m.cap && s.pop > Math.max(4,s.army.length+s.training.length)) {
+    // Residents without homes move out gradually, not immediately or by death.
+    s.pop--;
+    s.growth=0;
+  } else if (s.pop < m.cap && s.resources[2] > m.upkeep * 2 && s.happy >= 65) {
     const speed = s.happy >= 90 ? 1.25 : s.happy < 75 ? 0.5 : 1;
     s.growth += (s.boost > 0 ? 8.6 : 5) * speed;
     if (s.growth >= 25) {
