@@ -106,6 +106,23 @@ try {
       await page.locator("body").evaluate((e) => e.scrollWidth),
       width,
     );
+    // Construction menu is a single-column catalog, with no inner scroll.
+    const catalog = page.locator(".building-catalog");
+    assert.equal(await catalog.locator(".building-row").count(), 3);
+    assert.equal(await catalog.evaluate(el => getComputedStyle(el).gridTemplateColumns.trim().split(/\s+/).length), 1);
+    assert.ok(await catalog.evaluate(el => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth));
+    assert.equal(await page.locator("#locked-buildings").isVisible(), false);
+    const toggleLocked = page.locator('[data-do="toggle-locked-buildings"]');
+    await toggleLocked.click();
+    assert.equal(await page.locator("#locked-buildings .locked-building").count(), 13);
+    assert.equal(await page.locator("#locked-buildings").isVisible(), true);
+    assert.match(await page.locator("#locked-buildings").textContent(), /井戸ST2で解放/);
+    await toggleLocked.click();
+    assert.equal(await page.locator("#locked-buildings").isVisible(), false);
+    assert.match(await catalog.locator('[data-kind="house"]').textContent(), /[0-9]+\/2軒/);
+    assert.equal(await page.locator("body").evaluate(el => el.scrollWidth), width);
+    if ([1920,1024,390].includes(width))
+      await page.locator(".workshop").screenshot({path:"test-results/build-menu-"+width+".png"});
     const house = page.locator("[data-kind=house]").first(),
       map = page.locator("#map");
     await house.click();
