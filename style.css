@@ -872,3 +872,16 @@ th {
 .operation-table th, .operation-table td { text-align: center; border: 1px solid var(--line); padding: 6px 3px; overflow-wrap: anywhere; }
 .operation-table thead { background: #ede8d7; }
 .operation-table td:last-child { color: #963823; font-weight: 700; }
+
+.title-screen { padding: clamp(16px,5vw,64px); min-height: 75vh; display: grid; place-items: center; }
+.title-panel { width: min(100%,460px); padding: clamp(20px,5vw,40px); background: var(--forest); color: #fff9e8; border: 2px solid var(--gold); border-radius: 18px; text-align: center; display: grid; gap: 12px; box-shadow: 0 8px 30px #263b2d33; }
+.title-crest { font-size: 3rem; color: var(--gold); }
+.title-panel h1 { font-size: clamp(1.5rem,6vw,2.4rem); }
+.title-panel p { color: #dfca97; overflow-wrap: anywhere; }
+.title-panel button { width: 100%; }
+.gather-status { font-size: .9rem; font-weight: 700; margin-top: 5px; font-variant-numeric: tabular-nums; }
+#gather-study { margin-top: 5px; max-width: 100%; white-space: normal; }
+@media (max-width: 560px) {
+  .mast { flex-wrap: wrap; }
+  .mast nav { flex-wrap: wrap; }
+}
