@@ -18,7 +18,6 @@ try {
   loadError = error.message;
 }
 let onTitle = true;
-let showLockedBuildings = false;
 let lots = 1,
   collapseShown = false;
 let paused = false,
@@ -323,7 +322,7 @@ function renderBuildingMenu(s) {
     `<div class="locked-building"><span class="item-icon" aria-hidden="true">${icons[kind]}</span><span>${safe(name)}</span><span class="locked-stage">ST${st}で解放</span></div>`).join("");
   return `<div class="build-list-heading"><strong>施設一覧</strong><small>解放済み ${available.length}/${entries.length}種類</small></div>
     <div class="building-catalog">${rows}</div>
-    ${locked.length ? `<button class="locked-toggle" data-do="toggle-locked-buildings" aria-expanded="${showLockedBuildings}" aria-controls="locked-buildings">${showLockedBuildings ? "未解放の施設を隠す" : "未解放の施設を表示"}（${locked.length}種類）</button><div id="locked-buildings" ${showLockedBuildings ? "" : "hidden"}>${lockedRows}</div>` : ""}`;
+    ${locked.length ? `<div id="locked-buildings"><small>これから解放される施設</small>${lockedRows}</div>` : ""}`;
 }
 function render() {
   $("title-screen").hidden = !onTitle;
@@ -844,11 +843,6 @@ document.addEventListener("click", (event) => {
       }
       break;
     }
-    case "toggle-locked-buildings":
-      showLockedBuildings = !showLockedBuildings;
-      render();
-      $("actions").querySelector('[data-do="toggle-locked-buildings"]')?.focus({preventScroll:true});
-      break;
     case "place":
       placing = placing === k ? null : k;
       selected = null;
