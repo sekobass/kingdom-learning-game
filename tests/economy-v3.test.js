@@ -101,20 +101,31 @@ test("indiscriminate max-building is materially worse than planned economy",()=>
   assert.ok(maximal.s.resources[0]<40 || maximal.s.resources[3]<40);
 });
 
-test("early settlement can accumulate wood without arbitrary recurring fees",()=>{
+test("each completed house consumes one wood per five seconds from ST1",()=>{
   const s=w.createWorld();
   s.buildings=[finished("house"),finished("house",14),finished("farm",15),finished("wood",16)];
   s.pop=6;
   s.resources=[2,20,40,14];
-  const m=w.metrics(s);
-  assert.equal(m.consumption[0],0);
-  assert.equal(m.consumption[1],0);
+  assert.equal(w.metrics(s).consumption[0],2);
+  assert.equal(w.metrics(s).consumption[1],0);
   run(s,5);
-  assert.equal(s.resources[0],5);
+  assert.equal(s.resources[0],3);
   run(s,5);
-  assert.equal(s.resources[0],8);
-  s.stage=2;
-  assert.equal(w.metrics(s).consumption[0],0);
-  s.stage=3;
-  assert.equal(w.metrics(s).consumption[0],1);
+  assert.equal(s.resources[0],4);
+  const third={...finished("house",17),remaining:5};
+  s.buildings.push(third);
+  assert.equal(w.metrics(s).consumption[0],2);
+  run(s,5);
+  assert.equal(w.metrics(s).consumption[0],3);
+  const before=s.resources[0];
+  run(s,5);
+  assert.equal(s.resources[0],before);
+  s.stage=5;
+  third.level=2;
+  assert.equal(w.metrics(s).town.housingWood,3);
+  assert.ok(w.demolish(s,third));
+  assert.equal(w.metrics(s).town.housingWood,2);
+  s.boost=30;
+  assert.equal(w.productionNow(s)[0],6);
+  assert.equal(w.metrics(s).town.housingWood,2);
 });
