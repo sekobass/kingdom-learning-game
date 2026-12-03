@@ -3,7 +3,7 @@ import { requestPools, questionFor } from "./live-questions.js";
 export const firstRequest = 60;
 export const defaultFrequency = 120;
 export const frequencies = [0, 60, 120, 180, 240, 300];
-import { add } from "./world.js";
+import { add, shortenGatherCooldown } from "./world.js";
 import { maxHintStage } from "./visual-hints.js";
 
 export const settingsDefault = () => ({
@@ -166,6 +166,7 @@ export function answer(d, index) {
     );
     entry.bonus = Math.floor(r.boost * ratio);
     d.world.boost = Math.max(d.world.boost, entry.bonus);
+    shortenGatherCooldown(d.world);
     d.claimed.push(q.id);
   }
   l.history.push({ ...entry, picks: [...entry.picks] });
