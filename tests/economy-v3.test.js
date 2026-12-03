@@ -100,3 +100,21 @@ test("indiscriminate max-building is materially worse than planned economy",()=>
   assert.ok(maximal.lowest<planned.lowest);
   assert.ok(maximal.s.resources[0]<40 || maximal.s.resources[3]<40);
 });
+
+test("early settlement can accumulate wood without arbitrary recurring fees",()=>{
+  const s=w.createWorld();
+  s.buildings=[finished("house"),finished("house",14),finished("farm",15),finished("wood",16)];
+  s.pop=6;
+  s.resources=[2,20,40,14];
+  const m=w.metrics(s);
+  assert.equal(m.consumption[0],0);
+  assert.equal(m.consumption[1],0);
+  run(s,5);
+  assert.equal(s.resources[0],5);
+  run(s,5);
+  assert.equal(s.resources[0],8);
+  s.stage=2;
+  assert.equal(w.metrics(s).consumption[0],0);
+  s.stage=3;
+  assert.equal(w.metrics(s).consumption[0],1);
+});
