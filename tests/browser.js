@@ -81,6 +81,7 @@ try {
         errors.push(msg.text());
     });
     await page.goto(url);
+    await page.locator("#title-new").click();
     await page.getByRole("button", { name: "開拓を始める" }).click();
     assert.equal(await page.locator("h1").textContent(), "小さな集落");
     // Advice and failure details must remain readable at every tested viewport.
@@ -185,6 +186,7 @@ try {
       "house",
     );
     await page.reload();
+    await page.locator("#title-continue").click();
     assert.equal(await page.locator("dialog").evaluate((el) => el.open), false);
     await page.locator("#settings").click();
     await page.locator("#import-file").setInputFiles({
@@ -270,7 +272,9 @@ try {
     await page.getByText("セーブを読み込みました。").waitFor();
     await page.getByRole("button", { name: "閉じる" }).click();
     await page.getByRole("button", { name: "木材 +8" }).click();
-    await page.locator("#request").click();
+    assert.equal(await page.locator("#gather button:disabled").count(), 4);
+    assert.match(await page.locator("#gather-status").textContent(), /あと/);
+    await page.locator("#gather-study").click();
     await page.getByText("あなたの王国", { exact: false }).waitFor();
     assert.match(await page.locator(".story").textContent(), /木材が12/);
     assert.ok(
@@ -280,6 +284,7 @@ try {
     );
     await page.getByRole("button", { name: "後で読む" }).click();
     await page.reload();
+    await page.locator("#title-continue").click();
     await page.locator("#request").click();
     assert.match(await page.locator(".story").textContent(), /木材が12/);
     const choice = page.locator(
@@ -363,6 +368,7 @@ try {
       { key, fixture },
     );
     await page.goto(url);
+    await page.locator("#title-continue").click();
     await page.locator("#request").click();
     await page.getByRole("button", { name: "ヒントを見る" }).click();
     await page.locator('button[data-stage="2"]').click();
@@ -372,9 +378,37 @@ try {
     await page.screenshot({ path: `test-results/${name}.png` });
     await page.close();
   }
+  const titlePage = await browser.newPage({viewport:{width:390,height:844}});
+  await titlePage.clock.install();
+  await titlePage.goto(url);
+  assert.equal(await titlePage.locator("#title-continue").isDisabled(), true);
+  await titlePage.locator("#title-new").click();
+  await titlePage.getByRole("button", { name:"開拓を始める" }).click();
+  await titlePage.locator('#gather [data-index="0"]').click();
+  assert.equal(await titlePage.locator("#gather button:disabled").count(),4);
+  await titlePage.locator("#return-title").click();
+  assert.equal(await titlePage.locator("#game-main").isVisible(),false);
+  const storedTitle = await titlePage.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);
+  await titlePage.clock.runFor(12000);
+  assert.deepEqual(await titlePage.evaluate(k=>JSON.parse(localStorage.getItem(k)),key),storedTitle);
+  await titlePage.locator("#title-new").click();
+  await titlePage.getByRole("button",{name:"キャンセル"}).click();
+  await titlePage.locator("#title-continue").click();
+  assert.equal(await titlePage.locator("#gather button:disabled").count(),4);
+  await titlePage.clock.runFor(10500);
+  assert.equal(await titlePage.locator("#gather button:disabled").count(),0);
+  await titlePage.locator("#return-title").click();
+  await titlePage.locator("#title-new").click();
+  await titlePage.getByRole("button",{name:"新しく始める"}).click();
+  await titlePage.getByRole("button",{name:"開拓を始める"}).click();
+  const restarted = await titlePage.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);
+  assert.equal(restarted.world.resources[0],66);
+  assert.equal(restarted.world.cooldown,0);
+  await titlePage.close();
   const autosavePage = await browser.newPage();
   await autosavePage.clock.install();
   await autosavePage.goto(url);
+  await autosavePage.locator("#title-new").click();
   await autosavePage.getByRole("button", { name: "開拓を始める" }).click();
   await autosavePage.clock.runFor(10500);
   const stored = await autosavePage.evaluate(
@@ -429,6 +463,7 @@ try {
     { key, s },
   );
   await page.goto(url);
+  await page.locator("#title-continue").click();
   await page.locator("#pause").click();
   await page.screenshot({ path: "test-results/kingdom.png", fullPage: true });
   await page.close();
