@@ -108,6 +108,7 @@ export function createWorld() {
     foodDebt: 0,
     serviceGrace: 0,
     moodDelta: 0,
+    collapseReasons: [],
     eventSeed: 0,
     eventSerial: 0,
     nextEvent: 105,
@@ -623,6 +624,15 @@ function fight(s, dt) {
       };
       s.battleStart = null;
       s.happy = Math.max(0, s.happy - 3);
+      if (collapse(s))
+        s.collapseReasons = [
+          {
+            label: "防衛戦に敗北し、満足度が3ポイント低下しました",
+            kind: "army",
+            value: -3,
+          },
+          ...moodForecast(s).rows.filter((r) => r.value < 0),
+        ];
     }
   } else {
     for (const a of s.army)
@@ -691,7 +701,10 @@ export function tick(s, dt) {
     production,
     consumption: [0, 0, m.upkeep, m.goldUpkeep],
   };
-  if (collapse(s)) return pulseReport;
+  if (collapse(s)) {
+    s.collapseReasons = forecast.rows.filter((r) => r.value < 0);
+    return pulseReport;
+  }
   if (s.pop < m.cap && s.resources[2] > m.upkeep * 2 && s.happy >= 65) {
     const speed = s.happy >= 90 ? 1.25 : s.happy < 75 ? 0.5 : 1;
     s.growth += (s.boost > 0 ? 8.6 : 5) * speed;

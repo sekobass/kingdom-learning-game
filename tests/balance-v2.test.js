@@ -128,7 +128,11 @@ test("50 percent remains playable, collapse freezes operations and survives load
   assert.equal(s.happy, previous);
   assert.equal(learn.answer(d, q.answer), "assisted");
   assert.equal(s.happy, 51);
-  s.happy = 49;
+  s.happy = 50;
+  s.resources[2] = 0;
+  run(s, 5);
+  assert.ok(w.collapse(s));
+  assert.match(s.collapseReasons[0].label, /食料/);
   const image = JSON.stringify(s);
   run(s, 20);
   assert.equal(JSON.stringify(s), image);
@@ -137,6 +141,7 @@ test("50 percent remains playable, collapse freezes operations and survives load
   assert.equal(learn.offer(d), null);
   const loaded = save.decode(JSON.stringify(d));
   assert.ok(w.collapse(loaded.world));
+  assert.deepEqual(loaded.world.collapseReasons, s.collapseReasons);
   const restored = save.retryStage(loaded);
   assert.equal(restored.world.stage, 1);
   assert.equal(restored.learning.history.length, 1);

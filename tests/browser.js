@@ -554,6 +554,10 @@ try {
     const fixture = fresh();
     fixture.savedAt = new Date().toISOString();
     fixture.world.happy = happy;
+    if (happy < 50)
+      fixture.world.collapseReasons = [
+        { label: "食料が尽きています", kind: "farm", value: -42 },
+      ];
     fixture.settings.frequency = 0;
     await view.addInitScript(
       ({ key, fixture }) => {

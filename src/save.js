@@ -97,6 +97,14 @@ function validWorldData(w) {
     number(w.happy, 0, 100) &&
     number(w.raidIn, -1) &&
     number(w.moodDelta, -2, 1) &&
+    w.collapseReasons.every(
+      (r) =>
+        object(r) &&
+        typeof r.label === "string" &&
+        r.label.length <= 150 &&
+        typeof r.kind === "string" &&
+        number(r.value, -100, 0),
+    ) &&
     [0.75, 1, 1.5].includes(w.cropFactor) &&
     (w.activeEvent === null ||
       (object(w.activeEvent) &&

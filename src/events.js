@@ -120,7 +120,17 @@ export function resolveEvent(s, accept, ledger, capacity) {
   } else if (event.kind === "drought") {
     s.cropTimer = 45;
     s.cropFactor = 0.75;
-  } else if (event.kind === "repair") clampMood(s, -1);
+  } else if (event.kind === "repair") {
+    clampMood(s, -1);
+    if (s.happy < 50)
+      s.collapseReasons = [
+        {
+          label: "道路の補修を見送り、満足度が1ポイント低下しました",
+          kind: "repair",
+          value: -1,
+        },
+      ];
+  }
   ledger.push(event.id);
   s.activeEvent = null;
   s.nextEvent = s.seconds + 130 + Math.floor(random(s) * 50);

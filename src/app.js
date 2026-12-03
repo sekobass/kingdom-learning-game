@@ -270,16 +270,12 @@ function eventDialog(s) {
 function gameoverDialog(s) {
   const entries = data.learning.history.slice(data.runHistoryStart);
   const first = entries.filter((e) => e.result === "first").length;
-  const drivers = world
-    .moodForecast(s)
-    .rows.filter((r) => r.value < 0)
-    .sort((a, b) => a.value - b.value)
-    .slice(0, 3);
+  const drivers = s.collapseReasons.slice(0, 3);
   ui.dialog(
     "王国が崩壊しました",
     `<p>満足度が50%を下回りました。ゲームは停止しています。</p>
     <dl><dt>到達</dt><dd>ST${s.stage}・${world.stages[s.stage - 1]}</dd><dt>プレイ時間</dt><dd>${ui.duration(s.seconds)}</dd><dt>最大人口・建設数</dt><dd>${s.peakPop}人・${s.buildings.length}軒</dd><dt>最終満足度</dt><dd>${s.happy}%</dd><dt>今回の学習回答数・初回正答率</dt><dd>${entries.length}件・${entries.length ? Math.round((first / entries.length) * 100) + "%" : "—"}</dd></dl>
-    <h3>次の開拓に向けて</h3><ul>${drivers.map((r) => `<li>${safe(r.label)}。${world.buildings[r.kind] ? safe(world.buildings[r.kind][0]) + "を整備しましょう。" : "防衛を整えましょう。"}</li>`).join("") || "<li>資源や生活施設を見直しましょう。</li>"}</ul>
+    <h3>次の開拓に向けて</h3><ul>${drivers.map((r) => `<li>${safe(r.label)}。${world.buildings[r.kind] ? safe(world.buildings[r.kind][0]) + "を整備しましょう。" : r.kind === "repair" ? "次は補修に備えて木材と石材を確保しましょう。" : "次は兵士と防衛施設を整えましょう。"}</li>`).join("") || "<li>資源や生活施設を見直しましょう。</li>"}</ul>
     <div class="inline"><button data-do="retry-stage">このステージの最初からやり直す</button><button data-do="confirm-new-game">最初からやり直す</button><button data-do="gameover-title">タイトルへ戻る</button><button data-do="gameover-records">学習記録を確認する</button></div>`,
   );
 }
