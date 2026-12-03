@@ -1042,3 +1042,11 @@ th {
 .locked-building { display:flex; align-items:center; min-width:0; gap:7px; border-bottom:1px solid var(--line); padding:5px 3px; font-size:.8rem; }
 .locked-building .item-icon { width:24px; height:24px; }
 .locked-stage { color:var(--muted); font-size:.75rem; margin-left:auto; white-space:nowrap; }
+
+/* Economy forecasts and safe one-click delivery. */
+.delivery-controls,.delivery-options { display:grid; gap:6px; margin:8px 0; }
+.delivery-controls button,.delivery-options button { width:100%; min-width:0; overflow-wrap:anywhere; white-space:normal; }
+.delivery-options button { text-align:left; }
+.delivery-options small { color:var(--muted); }
+.economy-preview { margin:8px 0; padding:8px; border:1px solid var(--line); border-radius:8px; background:#f6f4e7; min-width:0; overflow-wrap:anywhere; }
+.economy-preview p { margin-top:6px; }

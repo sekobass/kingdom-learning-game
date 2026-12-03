@@ -96,7 +96,7 @@ export function simulate({
     s.resources[2] = 0;
     trajectory.push({ t: 0, happy: 54, stage: 1 });
   }
-  for (let t = 0; t < 16000 && !s.ended && !w.collapse(s); t++) {
+  for (let t = 0; t < 24000 && !s.ended && !w.collapse(s); t++) {
     steps++;
     const stage = s.stage,
       idx = stage - 1;
@@ -182,7 +182,9 @@ export function simulate({
       if (count(kind) < Math.min(n, w.buildingCount(s, kind).limit))
         buildJobs.push(kind);
     };
-    if (style === "random") {
+    if (style === "max") {
+      for(const k of Object.keys(w.buildings)) if(w.buildings[k][1]<=current) wants(k,99);
+    } else if (style === "random") {
       wants("wood", 99);
       wants("house", 99);
       wants("farm", 99);
@@ -197,25 +199,24 @@ export function simulate({
           "farm",
           Math.min(current >= 3 ? 3 : 2, Math.ceil((m.upkeep + 2) / 4)),
         );
-      if (!manual || current === 1)
-        wants("wood", Math.min(current === 1 ? 2 : current === 5 ? 6 : 3, 7));
-      else wants("wood", 1);
-      if (current >= 2)
-        wants(
-          "stone",
-          manual ? Math.max(2, goals.stone ?? 0) : Math.min(current + 1, 6),
-        );
-      if (current >= 4)
-        wants(
-          "market",
-          manual
-            ? Math.max(1, goals.market ?? 0)
-            : Math.max(goals.market ?? 0, Math.min(5, current - 1)),
-        );
-      if (style !== "army" || current < 6)
+      const planned = {...s, buildings:s.buildings.map(b=>({...b,remaining:0,level:b.level+(b.upgrading?1:0),upgrading:false}))};
+      const p = w.metrics(planned);
+      const reserveMargin = [order?.resource===0?6:3,order?.resource===1?6:2,0,order?.resource===3?7:3];
+      for (const [kind,ri,minimum] of [["wood",0,current===1?2:1],["stone",1,2],["market",3,Math.max(goals.market||0,1)]]) {
+        if (current < w.buildings[kind][1]) continue;
+        wants(kind,minimum);
+        if (!manual && p.production[ri] < p.consumption[ri]+reserveMargin[ri])
+          wants(kind,count(kind)+1);
+      }
+      if (style !== "army" || current < 6) {
         for (const [kind, r] of Object.entries(serviceRules))
           if (current >= r.stage)
-            wants(kind, Math.ceil((objective + 1) / r.people));
+            wants(kind, Math.ceil((Math.max(objective+4,s.pop)+(kind==="well"?Math.ceil((w.level(planned,"farm")+w.level(planned,"bakery"))/2):0)) / r.people));
+        if(current>=5) {
+          const industry=w.level(planned,"wood")+2*w.level(planned,"stone")+w.level(planned,"bakery")+w.level(planned,"market");
+          wants("decor", Math.max(1,Math.ceil(Math.max(0,industry-4-Math.ceil(Math.max(objective,s.pop)/8))/3)));
+        }
+      }
       const anticipatedFood = count("farm") * 4 + count("bakery") * 6;
       if (anticipatedFood < targetFood || m.production[2] < m.upkeep) {
         if (current >= 3)

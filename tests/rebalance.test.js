@@ -276,7 +276,7 @@ test("deliveries and earmarked market sales spend actual resources and count tow
     [s.resources[0], s.resources[3], s.shipped, s.delivery],
     [92, gold, 8, 4],
   );
-  assert.equal(w.deliver(s), 60);
+  assert.equal(w.deliver(s,60), 60);
   assert.deepEqual([s.resources[3], s.delivery], [gold - 60, 64]);
 });
 test("ten stages are playable under both planned operation benchmarks", () => {

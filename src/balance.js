@@ -36,7 +36,7 @@ export const limits = {
   hospital: [0, 0, 0, 0, 0, 0, 0, 0, 4, 5],
 };
 export const limitFor = (s, kind) =>
-  s.ended ? limits[kind][9] + 24 : limits[kind][s.stage - 1];
+  s.ended ? limits[kind][9] + 24 : Math.ceil(limits[kind][s.stage - 1] * 1.25);
 export const stagePopulation = [8, 16, 23, 30, 36, 43, 49, 56, 63, 70];
 export const collectTargets = [
   null,
@@ -67,4 +67,17 @@ export function moodName(happy) {
   if (happy < 75) return "不満";
   if (happy < 90) return "安定";
   return "非常に満足";
+}
+
+// Costs per five seconds are aggregated before rounding. All completed facility
+// levels contribute, including the existing level while an upgrade is underway.
+export function townMaintenance(s, level) {
+  const l = k => level(s,k);
+  const total = Object.keys(limits).reduce((n,k)=>n+l(k),0);
+  const extra = Math.max(0,total - (12 + s.stage * 8));
+  const roads = Math.floor(extra * extra / 160);
+  const wood = Math.ceil((l("house")+l("stone")+l("store")+l("market")+l("school")+l("hospital")+2*l("castle")+l("bakery")+l("tower"))/4) + roads;
+  const stone = s.stage >= 2 ? Math.ceil((l("well")+l("store")+l("wall")+l("hospital")+2*l("castle"))/6)+Math.floor(roads/2) : 0;
+  const gold = s.stage >= 4 ? Math.ceil((l("wood")+l("stone")+2*l("bakery")+l("store")+2*l("school")+3*l("hospital")+2*l("castle")+l("smith")+l("well"))/6)+roads : 0;
+  return {wood,stone,gold,roads,total};
 }

@@ -64,9 +64,9 @@ test("upgrades preserve existing effect, consume fees and stop at level 3", () =
   assert.equal(w.metrics(world).production[2], 12);
   assert.equal(w.upgrade(world, b), false);
 });
-test("empty treasury recovers and population and army consume food", () => {
+test("empty wood stock recovers with food reserves and population and army consume food", () => {
   const world = w.createWorld();
-  world.resources.fill(0);
+  world.resources = [0,0,70,0];
   for (let i = 0; i < 3; i++) {
     assert.ok(w.gather(world, 0));
     wait(world, w.gatherCooldown);

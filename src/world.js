@@ -6,14 +6,15 @@ import {
   stagePopulation,
   collectTargets,
   goldMaintenance,
+  townMaintenance,
   collapse,
 } from "./balance.js";
 import { tickEvents } from "./events.js";
 export { collapse, stagePopulation } from "./balance.js";
 export const goods = ["木材", "石材", "食料", "金貨"];
 export const gatherAmounts = [8, 7, 10, 5];
-export const gatherCooldown = 10;
-export const gatherStudyBonus = 5;
+export const gatherCooldown = 30;
+export const gatherStudyBonus = 15;
 // Name, stage, cost in resource order, seconds, player-facing effect.
 export const buildings = {
   house: ["民家", 1, [20, 0, 0, 0], 8, "人口上限 +5"],
@@ -119,6 +120,7 @@ export function createWorld() {
     lastBattle: null,
     battleStart: null,
     stageCorrect: false,
+    economyGrace: 0,
   };
 }
 export function metrics(s) {
@@ -129,13 +131,18 @@ export function metrics(s) {
     production[productionResource[kind]] += level(s, kind) * rate;
   const upkeep = Math.ceil(s.pop / 3) + s.army.length;
   const maintenance = goldMaintenance(s, level);
+  const town = townMaintenance(s, level);
+  const goldUpkeep = maintenance.army + maintenance.advanced + town.gold;
+  const consumption = [town.wood, town.stone, upkeep, goldUpkeep];
   return {
     cap,
     storage,
     production,
     upkeep,
     maintenance,
-    goldUpkeep: maintenance.army + maintenance.advanced,
+    goldUpkeep,
+    town,
+    consumption,
     defense: level(s, "wall") * 4 + level(s, "tower") * 2,
   };
 }
@@ -155,17 +162,17 @@ export function buildingCount(s, kind) {
 }
 export function buildCost(s, kind) {
   const count = s.buildings.filter((b) => b.kind === kind).length;
-  const surcharge = Math.min(0.5, 0.045 * count);
-  return buildings[kind][2].map((amount) =>
-    Math.ceil(amount * (1 + surcharge)),
-  );
+  // A larger town must pay for infrastructure as well as construction.
+  const surcharge = 0.18 * count;
+  return buildings[kind][2].map((amount) => Math.ceil(amount * (1 + surcharge)));
 }
 export function buildingEffect(kind) {
   const service = serviceRules[kind];
+  if (kind==="well") return `1レベルで${service.people}人分の水を供給。住民と農業に必要`;
   if (service)
     return `1レベルで${service.people}人に対応。充足時の目標満足度＋${service.benefit}`;
   if (baseProduction[kind])
-    return `1レベルで${goods[productionResource[kind]]} +${baseProduction[kind]}／5秒`;
+    return `1レベルで${goods[productionResource[kind]]} +${baseProduction[kind]}／5秒${["farm","bakery"].includes(kind)?"・水需要増加":""}`;
   const effect = {
     wall: "防御力＋4／レベル",
     tower: "防御力＋2・侵攻予告＋8秒／レベル",
@@ -179,6 +186,9 @@ export function productionNow(s, m = metrics(s)) {
   return m.production.map((p, i) =>
     Math.floor(p * (s.boost > 0 ? 2 : 1) * (i === 2 ? s.cropFactor : 1)),
   );
+}
+export function waterDemand(s) {
+  return s.pop + Math.ceil((level(s,"farm")+level(s,"bakery"))/2);
 }
 export function coverage(s) {
   return Object.entries(serviceRules)
@@ -205,12 +215,13 @@ export function moodForecast(
   else row("食料の供給", 6, "farm");
   row("住宅の空き", m.cap > s.pop ? 4 : -7, "house");
   for (const rule of coverage(s)) {
-    const ratio = Math.min(1, rule.capacity / s.pop);
+    const demand = rule.kind === "well" ? waterDemand(s) : s.pop;
+    const ratio = Math.min(1, rule.capacity / demand);
     const value = Math.round(
       ratio * rule.benefit - (1 - ratio) * rule.shortage,
     );
     row(
-      `${buildings[rule.kind][0]}：${rule.capacity}人分／人口${s.pop}人`,
+      `${buildings[rule.kind][0]}：${rule.capacity}人分／必要${demand}人分${rule.kind==="well"?"（畑・パン屋を含む）":""}`,
       s.serviceGrace > 0 ? Math.max(0, value) : value,
       rule.kind,
     );
@@ -226,12 +237,20 @@ export function moodForecast(
   if (s.stage >= 7)
     row("守りの整備", Math.min(4, Math.floor(m.defense / 8)), "wall");
   if (s.enemies.length) row("侵攻中", -8, "army");
-  if (s.stage >= 6 && m.goldUpkeep > s.resources[3] + production[3])
-    row("金貨で維持費を払えない", -13, "market");
-  const target = Math.max(
-    0,
-    Math.min(100, 76 + rows.reduce((sum, e) => sum + e.value, 0)),
-  );
+  const industry = level(s,"wood") + 2*level(s,"stone") + level(s,"bakery") + level(s,"market");
+  const allowance = 4 + Math.ceil(s.pop/8) + 3*level(s,"decor");
+  const pollution = Math.min(24, Math.max(0, industry-allowance));
+  if (pollution) row("生産施設の増えすぎによる環境悪化", s.economyGrace > 0 ? -Math.min(6,pollution) : -pollution, "environment");
+  const burden = Math.min(18, Math.ceil(m.town.roads/3));
+  if (burden) row("大きすぎる町の道路・施設維持負担", s.economyGrace > 0 ? 0 : -burden, "town");
+  for (const i of [0,1,3]) {
+    const spend = m.consumption[i], net = production[i] - spend;
+    if (net < 0 && s.resources[i] < spend*2)
+      row(goods[i]+"で維持費を払えない", s.economyGrace > 0 ? 0 : -12, ["wood","stone","farm","market"][i]);
+    else if (net < 0 && s.resources[i] < spend*5)
+      row(goods[i]+"の維持費赤字", s.economyGrace > 0 ? 0 : -4, ["wood","stone","farm","market"][i]);
+  }
+  const target = Math.max(0, Math.min(100, 76 + rows.reduce((sum, e) => sum + e.value, 0)));
   const delta =
     s.happy > target
       ? Math.max(-2, target - s.happy)
@@ -354,6 +373,12 @@ export function checkAction(s, op, args = {}) {
       if (b.level >= 3) errors.push(issue("すでに最大レベルです。"));
       return [...errors, ...(b.level < 3 ? shortages(s, upgradeCost(b)) : [])];
     }
+    case "demolish": {
+      if (!b || !s.buildings.includes(b)) return [issue("取り壊す建物を選びましょう。")];
+      if (b.kind === "house" && (!b.remaining || b.upgrading) && metrics(s).cap - b.level*5 < Math.max(4,s.army.length+s.training.length))
+        return [issue("兵士を含めた最低限の住宅が必要です。この民家は今は取り壊せません。")];
+      return [];
+    }
     case "gather":
       if (!Number.isInteger(i) || i < 0 || i > 3)
         return [issue("集める資源を選びましょう。")];
@@ -431,6 +456,8 @@ export function checkAction(s, op, args = {}) {
           s,
           goods.map((_, i) => (i === order.resource ? 1 : 0)),
         );
+      if (args.amount !== undefined && deliveryAmount(s,args.amount) <= 0)
+        return [issue("備蓄を残すと納入できる余剰資源がありません。資源を確保しましょう。")];
       return [];
     }
     case "advance":
@@ -467,6 +494,35 @@ export function upgrade(s, b) {
   b.remaining = buildings[b.kind][3] + b.level * 4;
   b.upgrading = true;
   return true;
+}
+export function demolish(s,b) {
+  if (checkAction(s,"demolish",{b}).length) return false;
+  s.buildings.splice(s.buildings.indexOf(b),1);
+  return true;
+}
+// Compare completed building / upgrade / demolition with the current town.
+// No real state or resources are changed by the forecast.
+export function buildingForecast(s,kind,b=null,remove=false) {
+  const copy = {...s, buildings:s.buildings.map(v=>({...v}))};
+  if (b) {
+    const index = s.buildings.indexOf(b);
+    if (index < 0) return null;
+    if (remove) copy.buildings.splice(index,1);
+    else { copy.buildings[index].level++; copy.buildings[index].remaining=0; copy.buildings[index].upgrading=false; }
+  } else copy.buildings.push({kind,level:1,remaining:0,upgrading:false});
+  const before=metrics(s), after=metrics(copy);
+  const futurePop=Math.max(4,after.cap,copy.army.length+copy.training.length);
+  const future={...copy,pop:futurePop,foodDebt:3,economyGrace:0,serviceGrace:0};
+  const futureMetrics=metrics(future);
+  return {
+    net:after.production.map((v,i)=>v-after.consumption[i]),
+    delta:after.production.map((v,i)=>v-after.consumption[i]-before.production[i]+before.consumption[i]),
+    target:moodForecast(copy,after,after.production).target,
+    currentTarget:moodForecast(s,before,before.production).target,
+    futurePop,
+    futureFood:futureMetrics.production[2]-futureMetrics.upkeep,
+    futureMood:moodForecast(future,futureMetrics,futureMetrics.production).target,
+  };
 }
 export function gather(s, i) {
   if (checkAction(s, "gather", { i }).length) return false;
@@ -686,7 +742,7 @@ export function tick(s, dt) {
   s.harvest += production[2];
   s.foodDebt = production[2] < m.upkeep ? s.foodDebt + 1 : 0;
   production.forEach((p, i) =>
-    add(s, i, p - (i === 2 ? m.upkeep : i === 3 ? m.goldUpkeep : 0)),
+    add(s, i, p - m.consumption[i]),
   );
   const forecast = moodForecast(s, m, production);
   s.moodDelta =
@@ -697,15 +753,20 @@ export function tick(s, dt) {
   s.boost = Math.max(0, s.boost - 5);
   s.bonus = Math.max(0, s.bonus - 5);
   s.serviceGrace = Math.max(0, s.serviceGrace - 5);
+  s.economyGrace = Math.max(0, (s.economyGrace || 0) - 5);
   const pulseReport = {
     production,
-    consumption: [0, 0, m.upkeep, m.goldUpkeep],
+    consumption: m.consumption,
   };
   if (collapse(s)) {
     s.collapseReasons = forecast.rows.filter((r) => r.value < 0);
     return pulseReport;
   }
-  if (s.pop < m.cap && s.resources[2] > m.upkeep * 2 && s.happy >= 65) {
+  if (s.pop > m.cap && s.pop > Math.max(4,s.army.length+s.training.length)) {
+    // Residents without homes move out gradually, not immediately or by death.
+    s.pop--;
+    s.growth=0;
+  } else if (s.pop < m.cap && s.resources[2] > m.upkeep * 2 && s.happy >= 65) {
     const speed = s.happy >= 90 ? 1.25 : s.happy < 75 ? 0.5 : 1;
     s.growth += (s.boost > 0 ? 8.6 : 5) * speed;
     if (s.growth >= 25) {
@@ -724,11 +785,25 @@ export function publicOrder(s) {
     order && { resource: order[0], target: order[1], delivered: s.delivery }
   );
 }
-export function deliver(s) {
+export function deliveryReserve(s,i) {
+  const m=metrics(s);
+  // Keep at least 30 seconds of essential food and 20 seconds of other upkeep.
+  return Math.min(m.storage, Math.max(i === 2 ? m.upkeep*6 : m.consumption[i]*4, i===2 ? 30 : 40));
+}
+export function deliveryAmount(s, requested="surplus") {
+  const order=publicOrder(s);
+  if (!order || s.ended) return 0;
+  const held=s.resources[order.resource];
+  const max=Math.min(held,order.target-order.delivered);
+  if (requested==="all") return Math.max(0, Math.floor(max));
+  if (requested==="surplus") return Math.max(0,Math.floor(Math.min(max,held-deliveryReserve(s,order.resource))));
+  return Number.isInteger(requested)&&requested>0 ? Math.max(0,Math.floor(Math.min(max,requested))) : 0;
+}
+export function deliver(s, requested="surplus") {
   const order = publicOrder(s);
-  if (checkAction(s, "deliver").length) return 0;
-  const { resource, target, delivered } = order;
-  const amount = Math.min(60, s.resources[resource], target - delivered);
+  if (checkAction(s, "deliver",{amount:requested}).length) return 0;
+  const { resource } = order;
+  const amount = deliveryAmount(s, requested);
   if (amount <= 0) return 0;
   s.resources[resource] -= amount;
   s.delivery += amount;
@@ -807,6 +882,7 @@ export function advance(s) {
     s.shipped = 0;
     s.startWins = s.wins;
     s.serviceGrace = 95;
+    s.economyGrace = 95;
     s.stageCorrect = false;
   }
   [30, 25, 35, 20].forEach((n, i) => add(s, i, n));

@@ -14,6 +14,8 @@ const productionBuildings = [
   ["market"],
 ];
 const firstEmpty = (s, kind) => {
+  const c=w.buildingCount(s,kind);
+  if(c.count>=c.limit) return false;
   const { w: width, h: height } = w.size(s);
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) if (w.canPlace(s, kind, x, y)) return true;
@@ -95,7 +97,7 @@ function facility(s, kind, reason, allowUpgrade = true) {
 function resource(s, i, reason, increase = false) {
   const m = w.metrics(s);
   const kinds = productionBuildings[i].filter((k) => buildable(s, k));
-  if (s.resources[i] >= m.storage && increase) {
+  if (s.resources[i] >= m.storage && increase && m.production[i] > m.consumption[i]) {
     if (buildable(s, "store"))
       return facility(
         s,
@@ -115,13 +117,55 @@ function resource(s, i, reason, increase = false) {
     collect(i),
   );
 }
-function satisfaction(s, reason) {
-  const kind = ["well", "school", "decor", "hospital", "castle"].find((k) =>
-    buildable(s, k),
-  );
-  return kind
-    ? facility(s, kind, reason)
-    : note(reason + "食料を確保し、民家に空きを作りましょう。", collect(2));
+// Choose an actual improvement, not simply another building of the same type.
+function removalAdvice(s, reason, resourceIndex=null) {
+  const m=w.metrics(s), forecast=w.moodForecast(s,m,m.production);
+  const beforeGoals=w.goals(s);
+  const seen=new Set();
+  const candidates=[];
+  for(const b of s.buildings) {
+    if(b.remaining || seen.has(b.kind+":"+b.level)) continue;
+    seen.add(b.kind+":"+b.level);
+    if(w.checkAction(s,"demolish",{b}).length) continue;
+    if(b.kind==="house" && m.cap-b.level*5<w.stagePopulation[s.stage-1]) continue;
+    const trial={...s,buildings:s.buildings.filter(v=>v!==b)};
+    const afterGoals=w.goals(trial);
+    if(beforeGoals.some(([label,v,n],i)=>v>=n&&afterGoals[i]?.[1]<n)) continue;
+    const fm=w.metrics(trial), future=w.moodForecast(trial,fm,fm.production);
+    const net=resourceIndex===null?0:fm.production[resourceIndex]-fm.consumption[resourceIndex]-m.production[resourceIndex]+m.consumption[resourceIndex];
+    const gain=future.target-forecast.target;
+    const score=resourceIndex===null?gain:net*3+gain;
+    if(score>0&&(resourceIndex===null?gain>0:net>0)) candidates.push({b,score,net,gain});
+  }
+  candidates.sort((a,b)=>b.score-a.score);
+  if(!candidates.length) return null;
+  const {b,net,gain}=candidates[0],name=w.buildings[b.kind][0];
+  return note(reason+name+"の取り壊しを検討しましょう。"+(resourceIndex===null?"目標満足度が"+gain+"pt改善する見込みです。":w.goods[resourceIndex]+"の収支が"+net+"改善する見込みです。"),go("upgrade",b.x+","+b.y,name+"を確認"));
+}
+function satisfaction(s, reason, required=65) {
+  const m=w.metrics(s), forecast=w.moodForecast(s,m,m.production);
+  if(forecast.target>=required && s.happy<required)
+    return note(reason+"今の状態なら満足度は"+forecast.target+"%を目指します。回復を待ちましょう。",go("mood",0,"満足度の理由へ"));
+  const candidates=[];
+  for(const kind of ["well","school","hospital","decor","house","farm","bakery","market","wood","stone"]) {
+    if(!buildable(s,kind) || pending(s,kind).length) continue;
+    if(kind==="house" && m.cap>s.pop) continue;
+    if(w.buildingCount(s,kind).count<w.buildingCount(s,kind).limit) {
+      const f=w.buildingForecast(s,kind);
+      if(f.target>forecast.target) candidates.push({kind,gain:f.target-forecast.target});
+    }
+    const b=s.stage>=5&&w.complete(s,kind).find(b=>b.level<3&&!b.remaining);
+    if(b) {
+      const f=w.buildingForecast(s,kind,b);
+      if(f.target>forecast.target) candidates.push({kind,gain:f.target-forecast.target});
+    }
+  }
+  candidates.sort((a,b)=>b.gain-a.gain);
+  const removal=removalAdvice(s,reason+"現状の到達見込みは"+forecast.target+"%。");
+  if(removal && (forecast.rows.some(r=>r.kind==="town"&&r.value<0)||!candidates.length)) return removal;
+  if(candidates.length) return facility(s,candidates[0].kind,reason+"現状の到達見込みは"+forecast.target+"%。");
+  if(removal) return removal;
+  return note(reason+"現状の到達見込みは"+forecast.target+"%。満足度の理由と資源収支を見直しましょう。",go("mood",0,"満足度の理由へ"));
 }
 function population(s, target, m) {
   const prefix = "人口は" + s.pop + "人、目標は" + target + "人です。";
@@ -204,7 +248,7 @@ export function goalAdvice(s, [label, value, target], m = w.metrics(s)) {
       )
     );
   }
-  if (label === "満足度") return satisfaction(s, prefix);
+  if (label === "満足度") return satisfaction(s, prefix,target);
   if (label === "防御力") return facility(s, "wall", prefix);
   if (label === "この段階の侵攻撃退")
     return note(
@@ -244,13 +288,13 @@ export function goalAdvice(s, [label, value, target], m = w.metrics(s)) {
       s,
       reserve,
       prefix,
-      m.production[reserve] <= (reserve === 2 ? m.upkeep : 0),
+      m.production[reserve] <= m.consumption[reserve],
     );
   }
   const order = w.publicOrder(s);
   if (label.startsWith("開拓事業へ") && order) {
     const i = order.resource;
-    if (s.resources[i] > (i === 2 ? m.upkeep * 2 : 0))
+    if (w.deliveryAmount(s)>0)
       return note(
         prefix +
           "目標の下の納入ボタンで" +
@@ -258,7 +302,7 @@ export function goalAdvice(s, [label, value, target], m = w.metrics(s)) {
           "を納入しましょう。食料は住民の分も残しましょう。",
         go("deliver", 0, "納入画面へ"),
       );
-    return resource(s, i, prefix, m.production[i] <= (i === 2 ? m.upkeep : 0));
+    return resource(s, i, prefix, m.production[i] <= m.consumption[i]);
   }
   return note(prefix, go("goals", 0, "目標を確認"));
 }
@@ -305,15 +349,13 @@ export function advice(s) {
     );
   const production = w.productionNow(s, m);
   const food = production[2];
-  if (m.goldUpkeep > production[3])
-    push(
-      resource(
-        s,
-        3,
-        `金貨は5秒ごとに${production[3]}収入、${m.goldUpkeep}支出です。`,
-        true,
-      ),
-    );
+  for (const i of [0,1,3]) {
+    if(m.consumption[i] <= m.production[i]) continue;
+    const reason=`${w.goods[i]}は通常5秒ごとに${m.production[i]}生産、維持費${m.consumption[i]}。赤字${m.consumption[i]-m.production[i]}です。`;
+    const k=productionBuildings[i][0];
+    const canImprove=buildable(s,k)&&(w.buildingCount(s,k).count<w.buildingCount(s,k).limit || (s.stage>=5&&w.complete(s,k).some(b=>b.level<3)));
+    push((m.town.roads>0 || !canImprove ? removalAdvice(s,reason,i):null) || resource(s,i,reason,true));
+  }
   if (s.resources[2] === 0)
     push(
       resource(
@@ -343,7 +385,12 @@ export function advice(s) {
     for (const row of w
       .moodForecast(s, m, production)
       .rows.filter((r) => r.value < 0)) {
-      if (w.buildings[row.kind]) push(facility(s, row.kind, row.label + "。"));
+      if (row.kind==="environment" || row.kind==="town") {
+        push(removalAdvice(s,row.label+"。") || satisfaction(s,row.label+"。",Math.max(75,s.happy)));
+      } else if (row.kind==="house" && s.pop>=w.stagePopulation[s.stage-1] && m.cap>=s.pop) {
+        push(note("住宅に空きがありません。人口目標は達成済みです。食料・生活施設を先に整えましょう。",go("mood",0,"満足度の理由へ")));
+      } else if (w.buildings[row.kind]) push(facility(s, row.kind, row.label + "。"));
+
     }
   if (!s.ended) {
     const goals = w.goals(s).filter(([, v, n]) => v < n);
@@ -356,7 +403,7 @@ export function advice(s) {
       );
     for (const g of goals) push(goalAdvice(s, g, m));
   }
-  if (s.pop >= m.cap)
+  if (s.pop >= m.cap && s.pop < w.stagePopulation[s.stage-1])
     push(
       facility(
         s,
@@ -382,6 +429,7 @@ export function advice(s) {
     s.warning ||
     s.enemies.length ||
     food < m.upkeep ||
+    m.consumption.some((v,i)=>v>m.production[i]&&s.resources[i]<v*4) ||
     s.resources[2] <= m.upkeep * 2;
   if (!urgent && !notes[0].action) {
     const index = notes.findIndex((n) => n.action);

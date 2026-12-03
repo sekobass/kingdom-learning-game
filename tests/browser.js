@@ -119,13 +119,16 @@ try {
     assert.match(await page.locator("#locked-buildings").textContent(), /井戸ST2で解放/);
     await toggleLocked.click();
     assert.equal(await page.locator("#locked-buildings").isVisible(), false);
-    assert.match(await catalog.locator('[data-kind="house"]').textContent(), /[0-9]+\/2軒/);
+    assert.match(await catalog.locator('[data-kind="house"]').textContent(), /[0-9]+\/3軒/);
     assert.equal(await page.locator("body").evaluate(el => el.scrollWidth), width);
     if ([1920,1024,390].includes(width))
       await page.locator(".workshop").screenshot({path:"test-results/build-menu-"+width+".png"});
     const house = page.locator("[data-kind=house]").first(),
       map = page.locator("#map");
     await house.click();
+    assert.match(await page.locator("#facility").textContent(),/完成後の資源収支/);
+    assert.match(await page.locator("#facility").textContent(),/住宅が埋まった場合/);
+    assert.ok(await page.locator(".economy-preview").evaluate(el=>el.scrollWidth<=el.clientWidth));
     await map.scrollIntoViewIfNeeded();
     const box = await map.boundingBox();
     if (width < 1200)
@@ -463,7 +466,7 @@ try {
   await titlePage.getByRole("button", { name: "キャンセル" }).click();
   await titlePage.locator("#title-continue").click();
   assert.equal(await titlePage.locator("#gather button:disabled").count(), 4);
-  await titlePage.clock.runFor(10500);
+  await titlePage.clock.runFor(30500);
   assert.equal(await titlePage.locator("#gather button:disabled").count(), 0);
   await titlePage.locator("#return-title").click();
   await titlePage.locator("#title-new").click();
