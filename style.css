@@ -880,7 +880,7 @@ th {
 .title-panel p { color: #dfca97; overflow-wrap: anywhere; }
 .title-panel button { width: 100%; }
 .title-panel button:not(.primary) { color: var(--ink); background: var(--paper); }
-.title-panel button:disabled { opacity: 1; color: #626b60; background: #dfdfd3; border-color: #aaa99c; }
+.title-panel button:disabled { opacity: 1; color: #465044; background: #dfdfd3; border-color: #aaa99c; }
 .gather-status { font-size: .9rem; font-weight: 700; margin-top: 5px; font-variant-numeric: tabular-nums; }
 #gather-study { margin-top: 5px; max-width: 100%; white-space: normal; }
 @media (max-width: 560px) {
