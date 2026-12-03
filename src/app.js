@@ -241,7 +241,7 @@ function moodDialog(s) {
     `<p><strong>${s.happy}%・${moodName(s.happy)}</strong>　50%未満で王国崩壊</p>
     <p>現在の状態で目指す満足度 ${forecast.target}%／次回の見込み ${signed(world.nextMoodChange(s, forecast))}（回復は10秒ごと）</p>
     <table class="operation-table"><thead><tr><th>理由</th><th>目標値への影響</th></tr></thead><tbody>${forecast.rows.map((row) => `<tr><td>${safe(row.label)}</td><td>${signed(row.value)}</td></tr>`).join("")}</tbody></table>
-    ${s.economyGrace>0?`<p>新ルールへの準備期間：あと${Math.ceil(s.economyGrace)}秒。維持費は発生しますが、一部の不満が緩和されます。</p>`:""}<p>木材・石材の維持費／5秒：木材 ${m.town.wood}、石材 ${m.town.stone}（道路負担 ${m.town.roads}）</p><p>金貨／5秒　収入 ${world.productionNow(s, m)[3]}、支出 ${m.goldUpkeep}、収支 ${signed(world.productionNow(s, m)[3] - m.goldUpkeep)}。兵士 ${m.maintenance.army}、高度施設 ${m.maintenance.advanced}、町の維持費 ${m.town.gold}。</p>`,
+    ${s.economyGrace>0?`<p>新ルールへの準備期間：あと${Math.ceil(s.economyGrace)}秒。維持費は発生しますが、一部の不満が緩和されます。</p>`:""}<p>木材・石材の維持費／5秒：木材 ${m.town.wood}、石材 ${m.town.stone}（民家補修 ${m.town.housingWood}、道路負担 ${m.town.roads}）</p><p>金貨／5秒　収入 ${world.productionNow(s, m)[3]}、支出 ${m.goldUpkeep}、収支 ${signed(world.productionNow(s, m)[3] - m.goldUpkeep)}。兵士 ${m.maintenance.army}、高度施設 ${m.maintenance.advanced}、町の維持費 ${m.town.gold}。</p>`,
   );
 }
 function goldDialog(s) {
@@ -348,7 +348,7 @@ function render() {
       "♟",
       "人口",
       s.pop + " / " + m.cap,
-      s.boost ? "学習で成長加速中" : "住民 / 上限",
+      s.boost ? "学習で生産2倍・成長加速 あと"+Math.ceil(s.boost)+"秒" : "住民 / 上限",
     ],
     ...world.goods.map((g, i) => [
       resourceIcons[i],
@@ -357,7 +357,7 @@ function render() {
       "+" +
         production[i] +
         (m.consumption[i] ? " −" + m.consumption[i] : "") +
-        " / 5秒",
+        " / 5秒" + (i===0 && world.woodCollapseRemaining(s)!==null ? "・民家倒壊まで"+world.woodCollapseRemaining(s)+"秒" : ""),
     ]),
     [
       "⚔",
@@ -1087,7 +1087,12 @@ function frame(now) {
     if (!paused && !modal && !world.collapse(data.world)) {
       const s = data.world;
       const wins = s.wins;
+      const housesLost=s.housesLostToWood;
       world.tick(s, dt);
+      if(s.housesLostToWood>housesLost) {
+        toast("木材不足が60秒続き、最も古い民家が倒壊しました。");
+        commit();
+      }
       if (world.collapse(s)) {
         commit();
         open("gameover");
