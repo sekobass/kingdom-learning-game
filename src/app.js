@@ -242,7 +242,7 @@ function moodDialog(s) {
     `<p><strong>${s.happy}%・${moodName(s.happy)}</strong>　50%未満で王国崩壊</p>
     <p>現在の状態で目指す満足度 ${forecast.target}%／次回の見込み ${signed(world.nextMoodChange(s, forecast))}（回復は10秒ごと）</p>
     <table class="operation-table"><thead><tr><th>理由</th><th>目標値への影響</th></tr></thead><tbody>${forecast.rows.map((row) => `<tr><td>${safe(row.label)}</td><td>${signed(row.value)}</td></tr>`).join("")}</tbody></table>
-    <p>金貨／5秒　収入 ${world.productionNow(s, m)[3]}、支出 ${m.goldUpkeep}、収支 ${signed(world.productionNow(s, m)[3] - m.goldUpkeep)}。兵士 ${m.maintenance.army}、高度施設 ${m.maintenance.advanced}。</p>`,
+    <p>木材・石材の維持費／5秒：木材 ${m.town.wood}、石材 ${m.town.stone}（道路負担 ${m.town.roads}）</p><p>金貨／5秒　収入 ${world.productionNow(s, m)[3]}、支出 ${m.goldUpkeep}、収支 ${signed(world.productionNow(s, m)[3] - m.goldUpkeep)}。兵士 ${m.maintenance.army}、高度施設 ${m.maintenance.advanced}、町の維持費 ${m.town.gold}。</p>`,
   );
 }
 function goldDialog(s) {
@@ -250,7 +250,7 @@ function goldDialog(s) {
     income = world.productionNow(s, m)[3];
   ui.dialog(
     "金貨の収支",
-    `<p>保有 ${s.resources[3]}／${m.storage}</p><p>5秒ごと：収入 ${income}、支出 ${m.goldUpkeep}、収支 ${signed(income - m.goldUpkeep)}</p><ul><li>兵士：${m.maintenance.army}</li><li>高度な施設：${m.maintenance.advanced}</li></ul><p>足りない場合はST4以降、市場で資源を売るか市場を強化できます。</p>`,
+    `<p>保有 ${s.resources[3]}／${m.storage}</p><p>5秒ごと：収入 ${income}、支出 ${m.goldUpkeep}、収支 ${signed(income - m.goldUpkeep)}</p><ul><li>兵士：${m.maintenance.army}</li><li>高度な施設：${m.maintenance.advanced}</li><li>町の維持費：${m.town.gold}</li></ul><p>足りない場合はST4以降、市場で資源を売るか市場を強化できます。</p>`,
   );
 }
 function eventDialog(s) {
@@ -279,6 +279,24 @@ function gameoverDialog(s) {
     <h3>次の開拓に向けて</h3><ul>${drivers.map((r) => `<li>${safe(r.label)}。${world.buildings[r.kind] ? safe(world.buildings[r.kind][0]) + "を整備しましょう。" : r.kind === "repair" ? "次は補修に備えて木材と石材を確保しましょう。" : "次は兵士と防衛施設を整えましょう。"}</li>`).join("") || "<li>資源や生活施設を見直しましょう。</li>"}</ul>
     <div class="inline"><button data-do="retry-stage">このステージの最初からやり直す</button><button data-do="confirm-new-game">最初からやり直す</button><button data-do="gameover-title">タイトルへ戻る</button><button data-do="gameover-records">学習記録を確認する</button></div>`,
   );
+}
+function forecastHtml(f) {
+  if (!f) return "";
+  return `<div class="economy-preview"><strong>完成後の資源収支（5秒ごと）</strong><table class="operation-table"><thead><tr><th>資源</th><th>収支</th><th>変化</th></tr></thead><tbody>${world.goods.map((g,i)=>`<tr><th>${g}</th><td>${signed(f.net[i])}</td><td>${signed(f.delta[i])}</td></tr>`).join("")}</tbody></table>
+  <p>満足度の目標：${f.currentTarget}% → ${f.target}%</p>
+  <p>住宅が埋まった場合：人口${f.futurePop}人・食料収支${signed(f.futureFood)}・満足度の見込み${f.futureMood}%</p>
+  ${f.futureFood<0||f.net.some(x=>x<0)?'<p class="feedback">注意：このままでは資源が減ります。建設前に供給を確認しましょう。</p>':""}</div>`;
+}
+function deliveryDialog(s) {
+  const o=world.publicOrder(s);
+  if (!o || s.ended || o.delivered>=o.target) {close();return;}
+  const g=world.goods[o.resource], held=s.resources[o.resource], reserve=world.deliveryReserve(s,o.resource);
+  const choices=["surplus",100,300,"all"];
+  ui.dialog("開拓事業へ"+g+"を納入",`<p>納入実績 ${o.delivered}／${o.target}・あと${o.target-o.delivered}</p><p>保有量 ${held}・推奨備蓄 ${reserve}</p><div class="delivery-options">${choices.map(v=>{
+    const amount=world.deliveryAmount(s,v);
+    const label=v==="surplus"?"余剰を一括納入":v==="all"?"納入できる全量":v+"まで納入";
+    return `<button data-do="deliver-quantity" data-value="${v}" ${amount<=0?"disabled":""}><strong>${label}：${amount}</strong><small>納入後 ${held-amount} 残る${held-amount<reserve?"（備蓄不足に注意）":""}</small></button>`;
+  }).join("")}</div>`);
 }
 function renderBuildingMenu(s) {
   const entries = Object.entries(world.buildings);
@@ -339,11 +357,7 @@ function render() {
       s.resources[i] + " / " + m.storage,
       "+" +
         production[i] +
-        (i === 2
-          ? " −" + m.upkeep
-          : i === 3 && m.goldUpkeep
-            ? " −" + m.goldUpkeep
-            : "") +
+        (m.consumption[i] ? " −" + m.consumption[i] : "") +
         " / 5秒",
     ]),
     [
@@ -361,7 +375,7 @@ function render() {
         (s.moodDelta < 0 ? "低下" : s.moodDelta > 0 ? "上昇" : "横ばい") +
         " " +
         signed(world.nextMoodChange(s, forecast)) +
-        "見込み",
+        "見込み・目標" + forecast.target + "%",
     ],
   ];
   set(
@@ -409,7 +423,7 @@ function render() {
     s.ended || !orderInfo || orderInfo.delivered >= orderInfo.target;
   if (orderInfo) {
     deliveryButton.disabled = false;
-    const label = world.goods[orderInfo.resource] + "を納入（最大60）";
+    const label = world.goods[orderInfo.resource] + "を納入（余剰 " + world.deliveryAmount(s) + "）";
     if (deliveryButton.textContent !== label)
       deliveryButton.textContent = label;
   }
@@ -470,7 +484,7 @@ function render() {
     set(
       "facility",
       `<div class="detail"><strong>${name} Lv.${b.level}</strong>${effect}
-  ${b.remaining ? `<p>${b.upgrading ? "強化中" : "建設中"} · あと${Math.ceil(b.remaining)}秒</p>` : b.level === 3 ? "<p>最大レベル</p>" : s.stage < 5 ? "<p>ST5から強化できます。</p>" : `<p>${costText(cost)} · ${world.buildings[b.kind][3] + b.level * 4}秒</p><button data-do="upgrade" >レベルアップ</button>`}</div>`,
+  ${b.remaining ? `<p>${b.upgrading ? "強化中" : "建設中"} · あと${Math.ceil(b.remaining)}秒</p>` : b.level === 3 ? "<p>最大レベル</p>" : s.stage < 5 ? "<p>ST5から強化できます。</p>" : `<p>${costText(cost)} · ${world.buildings[b.kind][3] + b.level * 4}秒</p><button data-do="upgrade" >レベルアップ</button>`}${!b.remaining && b.level<3 && s.stage>=5?forecastHtml(world.buildingForecast(s,b.kind,b)):""}<button data-do="demolish-preview">取り壊す</button></div>`,
     );
   } else if (placing) {
     const [name, st, , time] = world.buildings[placing],
@@ -478,7 +492,7 @@ function render() {
       effect = world.buildingEffect(placing);
     set(
       "facility",
-      `<div class="detail"><strong>${name}</strong><p>${effect} · ST${st} · ${Math.max(2, time - s.discount)}秒</p><p>${costText(cost)}</p><button data-do="cancel-place">配置をやめる</button></div>`,
+      `<div class="detail"><strong>${name}</strong><p>${effect} · ST${st} · ${Math.max(2, time - s.discount)}秒</p><p>${costText(cost)}</p>${forecastHtml(world.buildingForecast(s,placing))}<button data-do="cancel-place">配置をやめる</button></div>`,
     );
   } else set("facility", "");
   const waiting = Math.ceil(s.cooldown);
@@ -545,8 +559,8 @@ function startGame(newGame = false) {
     commit();
     modal = "migration";
     ui.dialog(
-      "Ver.2へようこそ",
-      "<p>施設と資源、学習記録を引き継ぎました。既存の施設は保持されます。生活施設の不足に備える準備期間は180秒です。満足度の詳細と発展アドバイスを確認しましょう。</p>",
+      "新しい王国経営ルール",
+      "<p>施設と資源、学習記録を引き継ぎました。既存の施設は保持されます。施設維持費・環境負担への準備期間は180秒です。不要な施設は取り壊せます。満足度の詳細と発展アドバイスを確認しましょう。</p>",
     );
   }
   window.scrollTo(0, 0);
@@ -567,7 +581,7 @@ function open(mode) {
   if (mode === "help")
     ui.dialog(
       "開拓の始め方",
-      '<ol><li>建設で民家・畑・木こり小屋を選び、地図の草原に置きます。</li><li>資源が足りないときは、地図の下の「手動で集める」を10秒に1回使えます。依頼に正解すると待ち時間を最大5秒短縮できます。</li><li>満足度を50%以上に保ちましょう。目標を達成し、この段階で依頼に1問正解すると次へ進めます。</li></ol><p>地図はドラッグで移動し、ピンチ・ホイール・＋／−で拡大縮小できます。キーボードは矢印とEnterで建設場所を選べます。</p><p><button class="primary" data-do="close">開拓を始める</button></p>',
+      '<ol><li>建設で民家・畑・木こり小屋を選び、地図の草原に置きます。</li><li>資源が足りないときは、地図の下の「手動で集める」を30秒に1回使えます。依頼に正解すると待ち時間を最大15秒短縮できます。</li><li>満足度を50%以上に保ちましょう。目標を達成し、この段階で依頼に1問正解すると次へ進めます。</li></ol><p>地図はドラッグで移動し、ピンチ・ホイール・＋／−で拡大縮小できます。キーボードは矢印とEnterで建設場所を選べます。</p><p><button class="primary" data-do="close">開拓を始める</button></p>',
       "スキップ",
     );
   if (mode === "request") ui.questionDialog(data);
@@ -856,13 +870,36 @@ document.addEventListener("click", (event) => {
         commit();
       break;
     case "deliver":
-      attempt(
-        "deliver",
-        {},
-        () => world.deliver(s),
-        (amount) => `開拓事業へ${amount}納入しました。`,
-      );
+      modal = "delivery";
+      deliveryDialog(s);
       break;
+    case "deliver-quantity": {
+      const value=button.dataset.value;
+      const amount=["surplus","all"].includes(value)?value:Number(value);
+      if (attempt("deliver",{amount},()=>world.deliver(s,amount),n=>`開拓事業へ${n}納入しました。`)) {
+        commit();
+        close();
+      }
+      break;
+    }
+    case "demolish-preview": {
+      const b=s.buildings.find(b=>b.x===selected?.x&&b.y===selected?.y);
+      if (!b) break;
+      const errors=world.checkAction(s,"demolish",{b});
+      if (errors.length) {attempt("demolish",{b},()=>false,"");break;}
+      modal="demolish";
+      ui.dialog(world.buildings[b.kind][0]+"を取り壊す",`<p>建設費は戻りません。${b.kind==="house"?"住宅が足りなくなると住民が少しずつ町を離れます。":""}</p>${forecastHtml(world.buildingForecast(s,b.kind,b,true))}<div class="inline"><button data-do="demolish-confirm">取り壊す</button><button data-do="close">キャンセル</button></div>`);
+      break;
+    }
+    case "demolish-confirm": {
+      const b=s.buildings.find(b=>b.x===selected?.x&&b.y===selected?.y);
+      if (attempt("demolish",{b},()=>world.demolish(s,b),"施設を取り壊しました。")) {
+        selected=null;
+        commit();
+        close();
+      }
+      break;
+    }
     case "trade": {
       const buy = button.dataset.buy === "true",
         toOrder = button.dataset.order === "true";
