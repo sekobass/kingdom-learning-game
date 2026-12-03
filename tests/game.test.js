@@ -69,7 +69,7 @@ test("empty treasury recovers and population and army consume food", () => {
   world.resources.fill(0);
   for (let i = 0; i < 3; i++) {
     assert.ok(w.gather(world, 0));
-    wait(world, 1);
+    wait(world, w.gatherCooldown);
   }
   assert.ok(w.build(world, "farm", 13, 9));
   wait(world, 15);

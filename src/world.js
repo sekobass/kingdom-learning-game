@@ -1,4 +1,7 @@
 export const goods = ["木材", "石材", "食料", "金貨"];
+export const gatherAmounts = [8, 7, 10, 5];
+export const gatherCooldown = 10;
+export const gatherStudyBonus = 5;
 // Name, stage, cost in resource order, seconds, player-facing effect.
 export const buildings = {
   house: ["民家", 1, [20, 0, 0, 0], 8, "人口上限 +5"],
@@ -175,7 +178,10 @@ export function checkAction(s, op, args = {}) {
     }
     case "gather":
       if (!Number.isInteger(i) || i < 0 || i > 3) return [issue("集める資源を選びましょう。")];
-      return s.cooldown > 0 ? [issue("少し待ってから、もう一度資源を集めましょう。")] : [];
+      const errors = [];
+      if (s.cooldown > 0) errors.push(issue(`次の手動調達まであと${Math.ceil(s.cooldown)}秒です。`));
+      if (s.resources[i] >= metrics(s).storage) errors.push(issue(`${goods[i]}がいっぱいです（${s.resources[i]}/${metrics(s).storage}）。資源を使うか、ST3以降なら倉庫を建てましょう。`));
+      return errors;
     case "trade": {
       if (!Number.isInteger(i) || i < 0 || i > 2) return [issue("売買する資源を選びましょう。")];
       const errors = [];
@@ -184,7 +190,7 @@ export function checkAction(s, op, args = {}) {
       const cost = [0, 0, 0, 0]; cost[q.from] = q.cost;
       errors.push(...shortages(s, cost));
       const lack = s.resources[q.to] + q.total - q.earmarked - metrics(s).storage;
-      if (lack > 0) errors.push(issue(`${goods[q.to]}の保管場所があと${lack}分足りません。資源を使うか倉庫を建てましょう。`));
+      if (lack > 0) errors.push(issue(`${goods[q.to]}の保有量は${s.resources[q.to]}個、保管上限は${metrics(s).storage}個です。この交易にはあと${lack}個分の空きが必要です。${goods[q.to]}を使うか倉庫を建てましょう。`));
       return errors;
     }
     case "train": {
@@ -226,9 +232,14 @@ export function upgrade(s, b) {
 }
 export function gather(s, i) {
   if (checkAction(s, "gather", {i}).length) return false;
-  add(s, i, [8, 7, 10, 5][i]);
-  s.cooldown = 0.65;
+  add(s, i, gatherAmounts[i]);
+  s.cooldown = gatherCooldown;
   return true;
+}
+export function shortenGatherCooldown(s) {
+  const before = s.cooldown;
+  s.cooldown = Math.max(0, before - gatherStudyBonus);
+  return before - s.cooldown;
 }
 export function trade(s, i, buy, toOrder = false) {
   if (checkAction(s, "trade", {i, buy, toOrder}).length) return false;

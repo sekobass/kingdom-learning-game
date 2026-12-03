@@ -15,6 +15,7 @@ try {
 } catch (error) {
   loadError = error.message;
 }
+let onTitle = true;
 let paused = false,
   tab = "build",
   placing = null,
@@ -160,6 +161,14 @@ function report(s) {
   return "東からの侵攻に備え、兵士を育成できます。";
 }
 function render() {
+  $("title-screen").hidden = !onTitle;
+  $("game-main").hidden = onTitle;
+  $("resources").hidden = onTitle;
+  $("game-footer").hidden = onTitle;
+  $("return-title").hidden = onTitle;
+  $("title-continue").disabled = !data.savedAt;
+  $("title-status").textContent = data.savedAt ? "前回の王国：ST" + data.world.stage + " " + world.stages[data.world.stage - 1] : "新しい王国を作りましょう。";
+  if (onTitle) return;
   const s = data.world,
     m = world.metrics(s);
   const cells = [
@@ -293,6 +302,12 @@ function render() {
       `<div class="detail"><strong>${name}</strong><p>${effect} · ST${st} · ${Math.max(2, time - s.discount)}秒</p><p>${costText(cost)}</p><button data-do="cancel-place">配置をやめる</button></div>`,
     );
   } else set("facility", "");
+  const waiting = Math.ceil(s.cooldown);
+  const ready = data.learning.active && !data.learning.active.result;
+  $("gather-status").textContent = waiting ? "次の調達まであと " + waiting + " 秒" + (paused ? "（一時停止中）" : "") : "調達できます";
+  $("gather-study").hidden = !(waiting && ready);
+  for (const button of $("gather").querySelectorAll("button"))
+    button.disabled = waiting > 0 || s.resources[Number(button.dataset.index)] >= m.storage;
   renderGuidance(s);
 }
 set(
@@ -300,7 +315,7 @@ set(
   world.goods
     .map(
       (name, i) =>
-        `<button data-do="gather" data-index="${i}">${resourceIcons[i]} ${name} +${[8, 7, 10, 5][i]}</button>`,
+        `<button data-do="gather" data-index="${i}">${resourceIcons[i]} ${name} +${world.gatherAmounts[i]}</button>`,
     )
     .join(""),
 );
@@ -312,13 +327,45 @@ function changeTab(next) {
     .querySelectorAll("[data-tab]")
     .forEach((b) => b.setAttribute("aria-pressed", b.dataset.tab === tab));
 }
+function startGame(newGame = false) {
+  if (newGame) {
+    const updated = save.fresh();
+    try { save.persist(updated, localStorage); }
+    catch { toast("新しいゲームを保存できませんでした。以前のデータは残しています。"); return; }
+    data = updated;
+    loadError = "";
+    dirty = false;
+  }
+  if ($("dialog").open) $("dialog").close();
+  modal = null;
+  onTitle = false;
+  paused = false;
+  placing = selected = order = null;
+  operation = null;
+  changeTab("build");
+  render();
+  map.home();
+  previous = performance.now();
+  if (newGame) open("help");
+  window.scrollTo(0,0);
+}
+function returnTitle() {
+  if (!commit()) return;
+  onTitle = true;
+  paused = false;
+  placing = selected = order = null;
+  operation = null;
+  render();
+  window.scrollTo(0,0);
+  $("title-continue").focus();
+}
 function open(mode) {
   modal = mode;
   $("guidance").hidden = mode === "request";
   if (mode === "help")
     ui.dialog(
       "開拓の始め方",
-      '<ol><li>建設で民家・畑・木こり小屋を選び、地図の草原に置きます。</li><li>資源が足りないときは、地図の下の「手動で集める」を使えます。</li><li>目標を達成すると次のステージへ進めます。届いた依頼は好きなときに読めます。</li></ol><p>地図はドラッグで移動し、ピンチ・ホイール・＋／−で拡大縮小できます。キーボードは矢印とEnterで建設場所を選べます。</p><p><button class="primary" data-do="close">開拓を始める</button></p>',
+      '<ol><li>建設で民家・畑・木こり小屋を選び、地図の草原に置きます。</li><li>資源が足りないときは、地図の下の「手動で集める」を10秒に1回使えます。依頼に正解すると待ち時間を最大5秒短縮できます。</li><li>目標を達成すると次のステージへ進めます。届いた依頼は好きなときに読めます。</li></ol><p>地図はドラッグで移動し、ピンチ・ホイール・＋／−で拡大縮小できます。キーボードは矢印とEnterで建設場所を選べます。</p><p><button class="primary" data-do="close">開拓を始める</button></p>',
       "スキップ",
     );
   if (mode === "request") ui.questionDialog(data);
@@ -391,17 +438,33 @@ document.addEventListener("click", (event) => {
     i = Number(button.dataset.index),
     mode = button.dataset.mode;
   switch (button.id) {
+    case "title-new":
+      if (data.savedAt || loadError) {
+        modal = "new-game";
+        ui.dialog("はじめから遊ぶ", '<p>今の王国と学習記録を消去して新しく始めます。残したい場合は設定からJSONを書き出してください。</p><div class="inline"><button data-do="confirm-new-game">新しく始める</button><button data-do="close">キャンセル</button></div>');
+      } else startGame(true);
+      return;
+    case "title-continue":
+      if (data.savedAt) startGame(false);
+      return;
+    case "return-title":
+      returnTitle();
+      return;
+    case "title-help":
     case "help":
       open("help");
       return;
+    case "title-settings":
     case "settings":
       open("settings");
       return;
+    case "title-records":
     case "records":
       open(data.settings.pin ? "pin" : "records");
       return;
+    case "gather-study":
     case "request":
-      open("request");
+      if (data.learning.active) open("request");
       return;
     case "home":
       map.home();
@@ -431,6 +494,9 @@ document.addEventListener("click", (event) => {
     return;
   }
   switch (button.dataset.do) {
+    case "confirm-new-game":
+      startGame(true);
+      break;
     case "guide": {
       const value = button.dataset.value;
       const kind = button.dataset.guide;
@@ -476,7 +542,7 @@ document.addEventListener("click", (event) => {
       render();
       break;
     case "gather":
-      attempt("gather", {i}, () => world.gather(s, i), world.goods[i] + "を集めました。");
+      if (attempt("gather", {i}, () => world.gather(s, i), world.goods[i] + "を集めました。")) commit();
       break;
     case "deliver":
       attempt("deliver", {}, () => world.deliver(s), amount => `開拓事業へ${amount}納入しました。`);
@@ -537,10 +603,12 @@ document.addEventListener("click", (event) => {
         $("dialog").querySelector("[data-stage][aria-pressed=true]")?.dataset
           .stage ?? 0,
       );
+      const before = s.cooldown;
       const result = learn.answer(data, i);
       if (result) {
         commit();
         ui.questionDialog(data, stage);
+        if (s.cooldown < before) toast("正解！ 手動調達の待ち時間が短くなりました。");
         if (["first", "assisted"].includes(result))
           sound(data.settings.sfx, "reward");
       }
@@ -635,7 +703,7 @@ window.addEventListener("pagehide", () => {
 function frame(now) {
   const dt = Math.min(0.2, Math.max(0, (now - previous) / 1000));
   previous = now;
-  if (!document.hidden) {
+  if (!document.hidden && !onTitle) {
     if (modal === "request" && !data.learning.active.result) {
       data.learning.active.seconds += dt;
       dirty = true;
@@ -682,5 +750,5 @@ function frame(now) {
 }
 render();
 if (loadError) toast("以前のセーブを開けませんでした。" + loadError);
-if (!data.savedAt && !loadError) open("help");
+
 requestAnimationFrame(frame);
