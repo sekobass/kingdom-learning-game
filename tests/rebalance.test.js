@@ -292,7 +292,9 @@ test("ten stages are playable under both planned operation benchmarks", () => {
         studied.results.at(-1).total / baseline.results.at(-1).total;
       assert.ok(ratio < 1, `seed ${seed}, ${readSeconds}s: ${ratio}`);
       if (readSeconds <= 30)
-        assert.ok(ratio >= 0.6 && ratio <= 0.82, `ratio ${ratio}`);
+        // Fixed house repairs make the same production bonus more valuable.
+        // Allow up to 45% shorter play time, while still testing both complete campaigns.
+        assert.ok(ratio >= 0.55 && ratio <= 0.82, `ratio ${ratio}`);
       assert.equal(studied.studyTime, studied.requests * readSeconds);
       assert.equal(
         studied.firstCorrect,
