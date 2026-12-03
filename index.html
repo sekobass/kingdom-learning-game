@@ -17,14 +17,28 @@
         </div>
       </div>
       <nav aria-label="メニュー">
+        <button id="return-title" aria-label="タイトルへ戻る" hidden>⌂<span> タイトルへ</span></button>
         <button id="help" aria-label="遊び方">❔<span> 遊び方</span></button
         ><button id="records" aria-label="学習記録">
           ▥<span> 学習記録</span></button
         ><button id="settings" aria-label="設定">⚙<span> 設定</span></button>
       </nav>
     </header>
-    <div id="resources" class="resources" aria-label="王国の資源"></div>
-    <main>
+    <section id="title-screen" class="title-screen" aria-labelledby="title-heading">
+      <div class="title-panel">
+        <div class="title-crest" aria-hidden="true">♜</div>
+        <h1 id="title-heading">王国開拓物語</h1>
+        <p>KINGDOM CHRONICLES</p>
+        <p id="title-status"></p>
+        <button id="title-new" class="primary">はじめから</button>
+        <button id="title-continue">つづきから</button>
+        <button id="title-help">遊び方</button>
+        <button id="title-records">学習記録</button>
+        <button id="title-settings">設定</button>
+      </div>
+    </section>
+    <div id="resources" hidden class="resources" aria-label="王国の資源"></div>
+    <main id="game-main" hidden>
       <section class="field" aria-label="王国地図">
         <div class="map-heading">
           <div>
@@ -54,7 +68,9 @@
         <section class="gather">
           <div>
             <strong>手動で集める</strong
-            ><small>資源は何度でも集められます</small>
+            ><small>手動調達は全資源共通で10秒に1回。依頼に正解すると待ち時間が最大5秒短くなります。</small>
+            <p id="gather-status" class="gather-status"></p>
+            <button id="gather-study" hidden>依頼を解いて待ち時間を短くする</button>
           </div>
           <div id="gather"></div>
         </section>
@@ -109,7 +125,7 @@
         </section>
       </aside>
     </main>
-    <footer><span id="saved"></span><span>王国開拓物語</span></footer>
+    <footer id="game-footer" hidden><span id="saved"></span><span>王国開拓物語</span></footer>
     <div id="toast" aria-live="polite"></div>
     <dialog id="dialog" aria-labelledby="dialog-title">
       <div id="dialog-content"></div>
