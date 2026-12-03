@@ -1050,3 +1050,25 @@ th {
 .delivery-options small { color:var(--muted); }
 .economy-preview { margin:8px 0; padding:8px; border:1px solid var(--line); border-radius:8px; background:#f6f4e7; min-width:0; overflow-wrap:anywhere; }
 .economy-preview p { margin-top:6px; }
+
+
+/* One compact line per facility; only the selected category expands. */
+.building-catalog, #locked-buildings { gap:3px; }
+.facility-entry { min-width:0; }
+.facility-entry .building-row { display:flex; align-items:center; gap:6px; width:100%; min-width:0; min-height:34px; padding:4px 7px; text-align:left; font-weight:400; }
+.facility-entry .item-icon { width:22px; height:22px; flex-shrink:0; }
+.facility-name { flex:1; min-width:0; font-size:.84rem; overflow-wrap:anywhere; }
+.facility-chevron { flex-shrink:0; color:var(--muted); font-size:.8rem; }
+.facility-entry .is-locked { color:#727565; background:#f2f1e5; border:1px solid var(--line); }
+.facility-entry .building-row[aria-expanded="true"] { background:#e6edd7; border-color:#537753; border-bottom-left-radius:0; border-bottom-right-radius:0; }
+.facility-panel { padding:8px; border:1px solid #a5b397; border-top:0; border-radius:0 0 8px 8px; background:#fffdf3; min-width:0; overflow-wrap:anywhere; font-size:.8rem; line-height:1.5; }
+.facility-panel p { margin:3px 0; }
+.facility-cost { color:var(--muted); }
+.facility-buttons { display:flex; flex-wrap:wrap; gap:5px; margin:5px 0; }
+.facility-buttons button { flex:1; min-height:36px; font-size:.8rem; padding:5px; white-space:normal; }
+.facility-selector { display:grid; gap:3px; margin-top:8px; min-width:0; }
+.facility-selector select { width:100%; min-width:0; max-width:100%; font-size:.8rem; }
+.facility-management { margin-top:8px; border-top:1px solid var(--line); padding-top:7px; }
+.facility-panel .economy-preview { margin:7px 0 0; padding:6px; }
+.facility-panel .operation-table { width:100%; table-layout:fixed; font-size:.75rem; }
+@media (pointer:coarse) { .facility-entry .building-row { min-height:40px; } .facility-buttons button { min-height:44px; } }
