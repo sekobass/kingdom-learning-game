@@ -15,9 +15,10 @@ export const goods = ["木材", "石材", "食料", "金貨"];
 export const gatherAmounts = [8, 7, 10, 5];
 export const gatherCooldown = 30;
 export const gatherStudyBonus = 15;
+export const woodCollapseSeconds = 60;
 // Name, stage, cost in resource order, seconds, player-facing effect.
 export const buildings = {
-  house: ["民家", 1, [20, 0, 0, 0], 8, "人口上限 +5"],
+  house: ["民家", 1, [20, 0, 0, 0], 8, "人口上限 +5・補修 木材1／5秒（1軒）"],
   farm: ["畑", 1, [18, 0, 0, 0], 10, "食料を生産"],
   wood: ["木こり小屋", 1, [12, 0, 0, 0], 8, "木材を生産"],
   well: ["井戸", 2, [15, 12, 0, 0], 10, "満足度 +8"],
@@ -121,6 +122,8 @@ export function createWorld() {
     battleStart: null,
     stageCorrect: false,
     economyGrace: 0,
+    woodZeroSeconds: 0,
+    housesLostToWood: 0,
   };
 }
 export function metrics(s) {
@@ -268,6 +271,7 @@ export function add(s, index, amount) {
     Math.max(metrics(s).storage, s.resources[index]),
     Math.max(0, s.resources[index] + amount),
   );
+  if (index === 0 && s.resources[0] > 0) s.woodZeroSeconds = 0;
 }
 export const upgradeCost = (b) =>
   buildings[b.kind][2].map(
@@ -714,8 +718,31 @@ function fight(s, dt) {
     }
   }
 }
+// Building array order is construction order and is preserved in saves.
+export function oldestHouse(s) {
+  return s.buildings.find(b=>b.kind==="house"&&(!b.remaining||b.upgrading));
+}
+export function woodCollapseRemaining(s) {
+  return s.resources[0]===0 && oldestHouse(s) ? Math.max(0,Math.ceil(woodCollapseSeconds-(s.woodZeroSeconds||0))) : null;
+}
+function tickWoodShortage(s,dt) {
+  if(s.resources[0]>0 || !oldestHouse(s)) {
+    s.woodZeroSeconds=0;
+    return;
+  }
+  s.woodZeroSeconds=(s.woodZeroSeconds||0)+dt;
+  while(s.woodZeroSeconds+1e-8>=woodCollapseSeconds) {
+    const b=oldestHouse(s);
+    if(!b) {s.woodZeroSeconds=0;break;}
+    s.buildings.splice(s.buildings.indexOf(b),1);
+    s.housesLostToWood=(s.housesLostToWood||0)+1;
+    s.woodZeroSeconds=Math.max(0,s.woodZeroSeconds-woodCollapseSeconds);
+  }
+  if(!oldestHouse(s)) s.woodZeroSeconds=0;
+}
 export function tick(s, dt) {
   if (collapse(s)) return;
+  tickWoodShortage(s, dt);
   s.seconds += dt;
   s.cooldown = Math.max(0, s.cooldown - dt);
   for (const b of s.buildings) {

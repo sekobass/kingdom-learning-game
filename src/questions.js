@@ -1,7 +1,7 @@
 import { byId as legacy } from "./legacy-questions.js";
 import { patterns } from "./question-patterns.js";
 
-export const reward = { amount: 27, discount: 6, boost: 135 };
+export const reward = { amount: 27, discount: 6, boost: 60 };
 const settings = ["水車の村", "白樺の村", "丘の村", "川辺の村"];
 
 export function renderPattern(level, index, variant) {

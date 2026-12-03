@@ -76,8 +76,13 @@ export function townMaintenance(s, level) {
   const total = Object.keys(limits).reduce((n,k)=>n+l(k),0);
   const extra = Math.max(0,total - (12 + s.stage * 8));
   const roads = Math.floor(extra * extra / 160);
-  const wood = Math.ceil((l("house")+l("stone")+l("store")+l("market")+l("school")+l("hospital")+2*l("castle")+l("bakery")+l("tower"))/4) + roads;
-  const stone = s.stage >= 2 ? Math.ceil((l("well")+l("store")+l("wall")+l("hospital")+2*l("castle"))/6)+Math.floor(roads/2) : 0;
+  // Every completed house requires one wood per five seconds, even at ST1.
+  // Its upkeep continues during an upgrade; an unfinished new house is exempt.
+  const housingWood = s.buildings.filter(b=>b.kind==="house"&&(!b.remaining||b.upgrading)).length;
+  const woodUnits = l("stone")+l("store")+l("market")+l("school")+l("hospital")+2*l("castle")+l("bakery")+l("tower");
+  const wood = housingWood + (s.stage === 1 ? 0 : (s.stage === 2 ? Math.floor(woodUnits/8) : Math.ceil(woodUnits/4)) + roads);
+  const stoneUnits = l("well")+l("store")+l("wall")+l("hospital")+2*l("castle");
+  const stone = s.stage === 1 ? 0 : (s.stage === 2 ? Math.floor(stoneUnits/6) : Math.ceil(stoneUnits/6))+Math.floor(roads/2);
   const gold = s.stage >= 4 ? Math.ceil((l("wood")+l("stone")+2*l("bakery")+l("store")+2*l("school")+3*l("hospital")+2*l("castle")+l("smith")+l("well"))/6)+roads : 0;
-  return {wood,stone,gold,roads,total};
+  return {wood,stone,gold,roads,total,housingWood};
 }

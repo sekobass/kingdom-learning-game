@@ -18,7 +18,6 @@ try {
   loadError = error.message;
 }
 let onTitle = true;
-let showLockedBuildings = false;
 let lots = 1,
   collapseShown = false;
 let paused = false,
@@ -242,7 +241,7 @@ function moodDialog(s) {
     `<p><strong>${s.happy}%・${moodName(s.happy)}</strong>　50%未満で王国崩壊</p>
     <p>現在の状態で目指す満足度 ${forecast.target}%／次回の見込み ${signed(world.nextMoodChange(s, forecast))}（回復は10秒ごと）</p>
     <table class="operation-table"><thead><tr><th>理由</th><th>目標値への影響</th></tr></thead><tbody>${forecast.rows.map((row) => `<tr><td>${safe(row.label)}</td><td>${signed(row.value)}</td></tr>`).join("")}</tbody></table>
-    ${s.economyGrace>0?`<p>新ルールへの準備期間：あと${Math.ceil(s.economyGrace)}秒。維持費は発生しますが、一部の不満が緩和されます。</p>`:""}<p>木材・石材の維持費／5秒：木材 ${m.town.wood}、石材 ${m.town.stone}（道路負担 ${m.town.roads}）</p><p>金貨／5秒　収入 ${world.productionNow(s, m)[3]}、支出 ${m.goldUpkeep}、収支 ${signed(world.productionNow(s, m)[3] - m.goldUpkeep)}。兵士 ${m.maintenance.army}、高度施設 ${m.maintenance.advanced}、町の維持費 ${m.town.gold}。</p>`,
+    ${s.economyGrace>0?`<p>新ルールへの準備期間：あと${Math.ceil(s.economyGrace)}秒。維持費は発生しますが、一部の不満が緩和されます。</p>`:""}<p>木材・石材の維持費／5秒：木材 ${m.town.wood}、石材 ${m.town.stone}（民家補修 ${m.town.housingWood}、道路負担 ${m.town.roads}）</p><p>金貨／5秒　収入 ${world.productionNow(s, m)[3]}、支出 ${m.goldUpkeep}、収支 ${signed(world.productionNow(s, m)[3] - m.goldUpkeep)}。兵士 ${m.maintenance.army}、高度施設 ${m.maintenance.advanced}、町の維持費 ${m.town.gold}。</p>`,
   );
 }
 function goldDialog(s) {
@@ -323,7 +322,7 @@ function renderBuildingMenu(s) {
     `<div class="locked-building"><span class="item-icon" aria-hidden="true">${icons[kind]}</span><span>${safe(name)}</span><span class="locked-stage">ST${st}で解放</span></div>`).join("");
   return `<div class="build-list-heading"><strong>施設一覧</strong><small>解放済み ${available.length}/${entries.length}種類</small></div>
     <div class="building-catalog">${rows}</div>
-    ${locked.length ? `<button class="locked-toggle" data-do="toggle-locked-buildings" aria-expanded="${showLockedBuildings}" aria-controls="locked-buildings">${showLockedBuildings ? "未解放の施設を隠す" : "未解放の施設を表示"}（${locked.length}種類）</button><div id="locked-buildings" ${showLockedBuildings ? "" : "hidden"}>${lockedRows}</div>` : ""}`;
+    ${locked.length ? `<div id="locked-buildings"><small>これから解放される施設</small>${lockedRows}</div>` : ""}`;
 }
 function render() {
   $("title-screen").hidden = !onTitle;
@@ -349,7 +348,7 @@ function render() {
       "♟",
       "人口",
       s.pop + " / " + m.cap,
-      s.boost ? "学習で成長加速中" : "住民 / 上限",
+      s.boost ? "学習で生産2倍・成長加速 あと"+Math.ceil(s.boost)+"秒" : "住民 / 上限",
     ],
     ...world.goods.map((g, i) => [
       resourceIcons[i],
@@ -358,7 +357,7 @@ function render() {
       "+" +
         production[i] +
         (m.consumption[i] ? " −" + m.consumption[i] : "") +
-        " / 5秒",
+        " / 5秒" + (i===0 && world.woodCollapseRemaining(s)!==null ? "・民家倒壊まで"+world.woodCollapseRemaining(s)+"秒" : ""),
     ]),
     [
       "⚔",
@@ -844,11 +843,6 @@ document.addEventListener("click", (event) => {
       }
       break;
     }
-    case "toggle-locked-buildings":
-      showLockedBuildings = !showLockedBuildings;
-      render();
-      $("actions").querySelector('[data-do="toggle-locked-buildings"]')?.focus({preventScroll:true});
-      break;
     case "place":
       placing = placing === k ? null : k;
       selected = null;
@@ -1093,7 +1087,12 @@ function frame(now) {
     if (!paused && !modal && !world.collapse(data.world)) {
       const s = data.world;
       const wins = s.wins;
+      const housesLost=s.housesLostToWood;
       world.tick(s, dt);
+      if(s.housesLostToWood>housesLost) {
+        toast("木材不足が60秒続き、最も古い民家が倒壊しました。");
+        commit();
+      }
       if (world.collapse(s)) {
         commit();
         open("gameover");

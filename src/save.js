@@ -95,6 +95,8 @@ function validWorldData(w) {
     integer(w.stage, 1, 10) &&
     integer(w.pop, 1, 10000) &&
     number(w.happy, 0, 100) &&
+    number(w.woodZeroSeconds,0,60) &&
+    integer(w.housesLostToWood,0,1e12) &&
     number(w.raidIn, -1) &&
     number(w.moodDelta, -2, 1) &&
     w.collapseReasons.every(
@@ -184,6 +186,14 @@ export function decode(raw) {
       d.checkpoint.serviceGrace=Math.max(d.checkpoint.serviceGrace || 0,180);
     }
     d.migrationNotice=true;
+  }
+  // Preserve existing towns and historical learning records. Old saves start
+  // the new shortage countdown at zero, and active boosts cannot exceed 60s.
+  for(const town of [d.world,d.checkpoint]) if(object(town)) {
+    if(town.woodZeroSeconds===undefined) town.woodZeroSeconds=0;
+    if(town.housesLostToWood===undefined) town.housesLostToWood=0;
+    if(number(town.boost)) town.boost=Math.min(60,town.boost);
+    if(Array.isArray(town.resources)&&town.resources[0]>0) town.woodZeroSeconds=0;
   }
   const { world: w, learning: l, settings: s } = d;
   const validWorld = validWorldData(w);
