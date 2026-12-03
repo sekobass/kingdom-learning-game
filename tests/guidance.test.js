@@ -42,7 +42,7 @@ test("trade, training, delivery and stage failures are explicit", () => {
   assert.ok(has(w.checkAction(s,"advance"),/井戸/));
   s.stage=4; s.resources=[120,0,0,10];
   s.buildings.push({kind:"market",x:13,y:9,level:1,remaining:0});
-  assert.ok(has(w.checkAction(s,"trade",{i:0,buy:true}),/保管場所/));
+  assert.ok(has(w.checkAction(s,"trade",{i:0,buy:true}),/保管上限/));
   assert.equal(w.trade(s,0,true),false);
 });
 test("advice is state-based and actions do not change the world", () => {
