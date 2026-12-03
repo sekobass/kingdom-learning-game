@@ -242,7 +242,7 @@ function moodDialog(s) {
     `<p><strong>${s.happy}%・${moodName(s.happy)}</strong>　50%未満で王国崩壊</p>
     <p>現在の状態で目指す満足度 ${forecast.target}%／次回の見込み ${signed(world.nextMoodChange(s, forecast))}（回復は10秒ごと）</p>
     <table class="operation-table"><thead><tr><th>理由</th><th>目標値への影響</th></tr></thead><tbody>${forecast.rows.map((row) => `<tr><td>${safe(row.label)}</td><td>${signed(row.value)}</td></tr>`).join("")}</tbody></table>
-    <p>木材・石材の維持費／5秒：木材 ${m.town.wood}、石材 ${m.town.stone}（道路負担 ${m.town.roads}）</p><p>金貨／5秒　収入 ${world.productionNow(s, m)[3]}、支出 ${m.goldUpkeep}、収支 ${signed(world.productionNow(s, m)[3] - m.goldUpkeep)}。兵士 ${m.maintenance.army}、高度施設 ${m.maintenance.advanced}、町の維持費 ${m.town.gold}。</p>`,
+    ${s.economyGrace>0?`<p>新ルールへの準備期間：あと${Math.ceil(s.economyGrace)}秒。維持費は発生しますが、一部の不満が緩和されます。</p>`:""}<p>木材・石材の維持費／5秒：木材 ${m.town.wood}、石材 ${m.town.stone}（道路負担 ${m.town.roads}）</p><p>金貨／5秒　収入 ${world.productionNow(s, m)[3]}、支出 ${m.goldUpkeep}、収支 ${signed(world.productionNow(s, m)[3] - m.goldUpkeep)}。兵士 ${m.maintenance.army}、高度施設 ${m.maintenance.advanced}、町の維持費 ${m.town.gold}。</p>`,
   );
 }
 function goldDialog(s) {
@@ -421,11 +421,13 @@ function render() {
   const deliveryButton = $("deliver");
   deliveryButton.hidden =
     s.ended || !orderInfo || orderInfo.delivered >= orderInfo.target;
-  if (orderInfo) {
-    deliveryButton.disabled = false;
-    const label = world.goods[orderInfo.resource] + "を納入（余剰 " + world.deliveryAmount(s) + "）";
-    if (deliveryButton.textContent !== label)
-      deliveryButton.textContent = label;
+  const surplusButton=$("deliver-surplus");
+  surplusButton.hidden=deliveryButton.hidden;
+  if(orderInfo) {
+    deliveryButton.disabled=false;
+    surplusButton.disabled=world.deliveryAmount(s)===0;
+    const label=world.goods[orderInfo.resource]+"を余剰分一括納入（"+world.deliveryAmount(s)+"）";
+    if(surplusButton.textContent!==label) surplusButton.textContent=label;
   }
   $("advance").hidden = s.ended;
   $("advance").disabled = false;
@@ -827,7 +829,7 @@ document.addEventListener("click", (event) => {
           '[data-index="' + Number(value) + '"]',
         );
       } else if (kind === "deliver") {
-        focus = $("deliver");
+        focus = $("deliver-surplus").disabled ? $("deliver") : $("deliver-surplus");
       } else if (kind === "goals") {
         focus = $("advance");
       }
@@ -868,6 +870,9 @@ document.addEventListener("click", (event) => {
         )
       )
         commit();
+      break;
+    case "deliver-surplus":
+      if(attempt("deliver",{amount:"surplus"},()=>world.deliver(s,"surplus"),n=>`開拓事業へ${n}納入しました。`)) commit();
       break;
     case "deliver":
       modal = "delivery";
