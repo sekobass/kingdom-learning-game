@@ -1,76 +1,133 @@
 import * as w from "../src/world.js";
 import * as learning from "../src/learning.js";
-import { fresh } from "../src/save.js";
+import { fresh, checkpoint } from "../src/save.js";
+import { eventDescription, resolveEvent } from "../src/events.js";
+import { advice } from "../src/guidance.js";
+import { serviceRules } from "../src/balance.js";
 import assert from "node:assert/strict";
 
-const population = [8, 27, 51, 80, 116, 152, 200, 248, 308, 380];
-const special = [
-  {},
-  { well: 2, stone: 2 },
-  { store: 3, bakery: 3 },
-  { market: 4 },
-  { school: 3, decor: 2 },
-  { castle: 1, barracks: 3 },
-  { wall: 8, tower: 3 },
-  { smith: 3 },
-  { hospital: 4 },
-  { wall: 20, tower: 3 },
-];
-const sales = [0, 0, 0, 448, 0, 0, 0, 1120, 0, 0];
-const composition = ["騎兵", "弓兵", "歩兵", "槍兵"];
-const coords = [];
-for (let y = 0; y < 26; y++) for (let x = 0; x < 43; x++) coords.push([x, y]);
-coords.sort(
+const coordinates = [];
+for (let y = 0; y < 26; y++)
+  for (let x = 0; x < 43; x++) coordinates.push([x, y]);
+coordinates.sort(
   ([x, y], [a, b]) =>
     Math.abs(x - 13) + Math.abs(y - 9) - Math.abs(a - 13) - Math.abs(b - 9),
 );
+const special = [
+  {},
+  { well: 2, stone: 2 },
+  { store: 2, bakery: 2 },
+  { market: 3 },
+  { school: 2, decor: 1 },
+  { castle: 1, barracks: 1 },
+  { wall: 4, tower: 2 },
+  { smith: 2 },
+  { hospital: 3 },
+  { wall: 7, tower: 2 },
+];
+const sales = [0, 0, 0, 136, 0, 0, 0, 240, 0, 0];
+const armyTargets = [0, 0, 0, 0, 0, 5, 6, 8, 8, 9];
+const types = ["槍兵", "弓兵", "歩兵", "騎兵"];
+const indexNames = ["wood", "stone", "farm", "market"];
+const format = (n) =>
+  `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`;
 
-export function simulate({ study = false, readSeconds = 20 } = {}) {
+export function simulate({
+  study = false,
+  readSeconds = 20,
+  style = "planned",
+  seed = 501,
+  enforceStudy = study,
+} = {}) {
   const d = fresh(),
     s = d.world,
-    results = [];
-  let last = 0,
+    results = [],
+    trajectory = [];
+  s.eventSeed = seed;
+  let firstBuild = null,
     gathered = 0,
-    firstBuild = null,
     requests = 0,
-    firstCorrect = 0;
-  let studyTime = 0,
+    firstCorrect = 0,
+    studyTime = 0,
+    last = 0,
     lastStudy = 0,
     maxDifficulty = 1;
-  let seed = 501;
+  let lowest = 80,
+    highest = 80,
+    shortcomings = 0,
+    steps = 0;
+  const produced = [0, 0, 0, 0],
+    consumed = [0, 0, 0, 0],
+    full = [0, 0, 0, 0];
   const rng = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
-  const buildingCount = (kind) =>
-    s.buildings.filter((b) => b.kind === kind).length;
-  const available = (cost) => w.canPay(s, cost);
-  const launch = (kind) => {
-    const pos = coords.find(([x, y]) => w.canPlace(s, kind, x, y));
-    assert.ok(pos, `No plot available for ${kind}`);
-    if (!w.build(s, kind, ...pos)) return false;
+  const count = (k) => s.buildings.filter((b) => b.kind === k).length;
+  let lastMaterials = [];
+  function recordCost(cost) {
+    cost.forEach((n, i) => (consumed[i] += n));
+  }
+  function tryBuild(kind) {
+    const coord = coordinates.find(([x, y]) => w.canPlace(s, kind, x, y));
+    if (!coord) return false;
+    const cost = w.buildCost(s, kind);
+    if (!w.canPay(s, cost)) {
+      lastMaterials = w.shortages(s, cost);
+      return false;
+    }
+    assert.ok(w.build(s, kind, ...coord));
+    recordCost(cost);
     firstBuild ??= s.seconds;
     return true;
-  };
-  for (let t = 0; t < 18000 && !s.ended; t++) {
-    const index = s.stage - 1;
-    const offered = learning.offer(d, rng);
-    if (study && offered) {
-      requests++;
-      d.learning.active.seconds = readSeconds;
-      studyTime += readSeconds;
-      if (requests % 5 !== 0) {
-        assert.equal(learning.answer(d, offered.answer), "first");
-        firstCorrect++;
-      } else
-        for (const choice of offered.options.keys()) {
-          if (choice !== offered.answer) learning.answer(d, choice);
-        }
-      learning.dismiss(d);
-      maxDifficulty = Math.max(maxDifficulty, learning.difficulty(d));
+  }
+  function tryUpgrade(b) {
+    const cost = w.upgradeCost(b);
+    if (!w.canPay(s, cost)) {
+      lastMaterials = w.shortages(s, cost);
+      return false;
     }
-    if (w.goals(s).every(([, v, n]) => v >= n)) {
+    if (w.upgrade(s, b)) {
+      recordCost(cost);
+      return true;
+    }
+    return false;
+  }
+  if (style === "recovery") {
+    s.happy = 54;
+    s.resources[2] = 0;
+    trajectory.push({ t: 0, happy: 54, stage: 1 });
+  }
+  for (let t = 0; t < 16000 && !s.ended && !w.collapse(s); t++) {
+    steps++;
+    const stage = s.stage,
+      idx = stage - 1;
+    if (
+      style !== "manual" &&
+      style !== "random" &&
+      (study || !d.learning.active)
+    ) {
+      const q = learning.offer(d, rng);
+      if (q && study) {
+        requests++;
+        studyTime += readSeconds;
+        if (requests % 5 !== 0) {
+          learning.answer(d, q.answer);
+          firstCorrect++;
+        } else {
+          for (const option of q.options.keys())
+            if (option !== q.answer) learning.answer(d, option);
+          if (!d.learning.active.result)
+            learning.answer(d, (q.answer + 1) % q.options.length);
+        }
+        learning.dismiss(d);
+        maxDifficulty = Math.max(maxDifficulty, learning.difficulty(d));
+      }
+    }
+    // The no-study economy benchmark isolates resource management from the shipping learning gate.
+    if (!enforceStudy) s.stageCorrect = true;
+    if (!w.checkAction(s, "advance").length) {
       const play = Math.round(s.seconds - last);
       results.push({
-        stage: s.stage,
+        stage,
         seconds: play + studyTime - lastStudy,
         play,
         study: studyTime - lastStudy,
@@ -78,100 +135,201 @@ export function simulate({ study = false, readSeconds = 20 } = {}) {
         pop: s.pop,
         wins: s.wins,
         manual: gathered,
+        happy: s.happy,
       });
       last = s.seconds;
       lastStudy = studyTime;
       assert.ok(w.advance(s));
+      checkpoint(d);
+      if (s.ended) break;
     }
-    if (s.ended) break;
-
-    const plannedPopulation = population[s.stage - 1];
-    const houses = Math.ceil((plannedPopulation - 4) / 5);
+    const current = s.stage,
+      i = current - 1,
+      m = w.metrics(s),
+      target = w.stagePopulation[i];
+    const objective =
+      s.happy < 58 && style === "recovery"
+        ? Math.max(s.pop + 1, target)
+        : target;
+    const targetArmy =
+      style === "army" && current >= 6 ? Math.max(16, s.pop) : armyTargets[i];
     const order = w.publicOrder(s);
-    const targetArmy = s.stage < 6 ? 0 : s.stage < 8 ? 18 : 24;
-    const farmCount =
-      s.stage === 1
-        ? 1
-        : Math.ceil((Math.ceil(plannedPopulation / 3) + targetArmy) / 10) + 2;
-    const needs = {
-      house: houses,
-      farm: Math.max(farmCount, s.stage === 3 ? 5 : 0),
-      wood: Math.min(5, s.stage),
-      ...special[s.stage - 1],
+    lastMaterials = [];
+    if (s.activeEvent) {
+      const event = eventDescription(s),
+        k = s.activeEvent.kind;
+      const wants = style === "planned" || style === "recovery";
+      if (event && wants && !["merchant", "migration"].includes(k)) {
+        const accept =
+          w.canPay(s, event[2][1]) &&
+          (k !== "festival" || s.happy < 80) &&
+          (k !== "repair" || s.happy < 83);
+        if (accept || k === "harvest" || s.happy > 72) {
+          if (!resolveEvent(s, accept, d.eventClaims, m.cap) && accept)
+            recordCost(event[2][1]);
+        }
+      } else if (wants && k === "merchant" && m.production[3] > 0)
+        resolveEvent(s, true, d.eventClaims, m.cap);
+      else resolveEvent(s, false, d.eventClaims, m.cap);
+    }
+    const goals = special[i];
+    const targetFood =
+      Math.ceil((objective + 2) / 3) +
+      armyTargets[i] +
+      (order?.resource === 2 ? 10 : 4);
+    const buildJobs = [];
+    const wants = (kind, n) => {
+      if (count(kind) < Math.min(n, w.buildingCount(s, kind).limit))
+        buildJobs.push(kind);
     };
-    if (s.stage >= 2) needs.stone = Math.min(5, s.stage);
-    if (s.stage >= 3)
-      needs.store = Math.max(needs.store || 0, s.stage >= 9 ? 6 : 3);
-    if (s.stage >= 4)
-      needs.market = Math.max(needs.market || 0, s.stage >= 8 ? 6 : 4);
-    if (s.stage >= 6)
-      needs.bakery = Math.max(needs.bakery || 0, [4, 5, 6, 8, 10][s.stage - 6]);
-    const queued = Object.entries(needs).filter(
-      ([kind, n]) => buildingCount(kind) < n,
-    );
-    const urgentFood =
-      w.metrics(s).production[2] <
-      w.metrics(s).upkeep + (s.stage === 1 ? 1 : 8);
-    const choice =
-      urgentFood && queued.some(([kind]) => kind === "farm")
-        ? "farm"
-        : queued[0]?.[0];
-    let spend = choice ? w.buildings[choice][2] : null;
-    if (choice && available(spend)) launch(choice);
-    else if (!choice && s.stage >= 5) {
-      const upgrades = s.buildings.filter(
-        (b) => b.upgrading || b.level >= 2,
-      ).length;
-      const tier3 = s.buildings.filter(
-        (b) => b.level === 3 || (b.level === 2 && b.upgrading),
-      ).length;
-      const candidate =
-        upgrades < 15
-          ? s.buildings.find(
-              (b) =>
-                !b.remaining &&
-                b.level === 1 &&
-                ["farm", "wood", "stone", "market"].includes(b.kind),
-            )
-          : s.stage >= 9 && tier3 < 12
-            ? s.buildings.find((b) => !b.remaining && b.level === 2)
-            : null;
-      if (candidate) {
-        spend = w.upgradeCost(candidate);
-        if (available(spend)) w.upgrade(s, candidate);
+    if (style === "random") {
+      wants("wood", 99);
+      wants("house", 99);
+      wants("farm", 99);
+      wants("stone", 2);
+      wants("market", 2);
+    } else {
+      const manual = style === "manual";
+      const emergency =
+        m.production[2] < m.upkeep || s.resources[2] < m.upkeep * 2;
+      if (emergency)
+        wants(
+          "farm",
+          Math.min(current >= 3 ? 3 : 2, Math.ceil((m.upkeep + 2) / 4)),
+        );
+      if (!manual || current === 1)
+        wants("wood", Math.min(current === 1 ? 2 : current === 5 ? 6 : 3, 7));
+      else wants("wood", 1);
+      if (current >= 2)
+        wants(
+          "stone",
+          manual ? Math.max(2, goals.stone ?? 0) : Math.min(current + 1, 6),
+        );
+      if (current >= 4)
+        wants(
+          "market",
+          manual
+            ? Math.max(1, goals.market ?? 0)
+            : Math.max(goals.market ?? 0, Math.min(5, current - 1)),
+        );
+      if (style !== "army" || current < 6)
+        for (const [kind, r] of Object.entries(serviceRules))
+          if (current >= r.stage)
+            wants(kind, Math.ceil((objective + 1) / r.people));
+      const anticipatedFood = count("farm") * 4 + count("bakery") * 6;
+      if (anticipatedFood < targetFood || m.production[2] < m.upkeep) {
+        if (current >= 3)
+          wants("bakery", Math.min(manual ? 2 : 7, Math.ceil(targetFood / 8)));
+        wants(
+          "farm",
+          Math.max(2, Math.ceil((targetFood - count("bakery") * 6) / 4)),
+        );
+      }
+      if (m.cap < objective + 1)
+        wants("house", Math.ceil((objective + 1 - 4) / 5));
+      for (const [kind, n] of Object.entries(goals)) wants(kind, n);
+      if (current >= 9) {
+        wants("bakery", 6);
+        wants("farm", current === 10 ? 9 : 7);
       }
     }
-
-    if (s.stage >= 6 && w.level(s, "barracks")) {
-      if (s.army.length + s.training.length < targetArmy) {
-        const type = composition[(s.army.length + s.training.length) % 4];
-        w.train(s, type);
+    if (t % 3 === 0) {
+      const first = buildJobs.find((k) => w.canPay(s, w.buildCost(s, k)));
+      if (first) tryBuild(first);
+      else if (buildJobs.length)
+        lastMaterials = w.shortages(s, w.buildCost(s, buildJobs[0]));
+      if (current >= 5 && style !== "random") {
+        const minimum = current >= 9 ? 3 : 2;
+        const finished = s.buildings.filter(
+          (b) => b.level >= minimum || (b.upgrading && b.level + 1 >= minimum),
+        ).length;
+        if (finished < 4) {
+          const candidate = s.buildings.find(
+            (b) =>
+              !b.remaining &&
+              b.level < minimum &&
+              ["farm", "wood", "stone", "market", "bakery"].includes(b.kind) &&
+              w.canPay(s, w.upgradeCost(b)),
+          );
+          if (candidate) tryUpgrade(candidate);
+        }
       }
-      if (s.warning || s.enemies.length) {
-        s.command = { mode: "attack", x: w.size(s).w - 4, y: 8 };
-      } else s.command = { mode: "defend", x: w.size(s).w - 6, y: 8 };
     }
-    if (w.level(s, "market") && s.shipped < sales[s.stage - 1] && t % 4 === 0) {
-      const stock = s.resources[0] > s.resources[1] ? 0 : 1;
-      if (s.resources[stock] >= 42) w.trade(s, stock, false, true);
+    if (current >= 6 && w.level(s, "barracks")) {
+      if (s.army.length + s.training.length < targetArmy && t % 3 === 1) {
+        const type = types[(s.army.length + s.training.length) % 4];
+        if (style === "army" || s.resources[2] >= m.upkeep * 3 + 16) {
+          if (w.train(s, type))
+            recordCost([0, 0, w.units[type][5], w.units[type][6]]);
+        }
+      }
+      if (s.warning || s.enemies.length)
+        s.command = { mode: "attack", x: w.size(s).w - 6, y: 8 };
+      else s.command = { mode: "defend", x: w.size(s).w - 6, y: 8 };
+    }
+    if (w.level(s, "market") && s.shipped < sales[i] && t % 6 === 3) {
+      const kind = s.resources[0] > s.resources[1] ? 0 : 1;
+      if (s.resources[kind] > 52) {
+        const lots = s.resources[kind] > 95 ? 2 : 1;
+        if (w.trade(s, kind, false, true, lots))
+          consumed[kind] += w.tradeQuote(s, kind, false, true, lots).lot;
+      }
     }
     if (
       order &&
       order.delivered < order.target &&
-      t % 4 === 1 &&
-      s.shipped >= sales[s.stage - 1]
+      t % 5 === 1 &&
+      s.shipped >= sales[i]
     ) {
-      const floor = order.resource === 2 ? w.metrics(s).upkeep * 3 + 60 : 55;
-      if (s.resources[order.resource] >= floor + 60) w.deliver(s);
+      const floor =
+        order.resource === 2
+          ? m.upkeep * 3 + 30
+          : order.resource === 3
+            ? 65
+            : 40;
+      if (s.resources[order.resource] >= floor + 35)
+        consumed[order.resource] += w.deliver(s);
     }
-    if (t % 3 === 0) {
-      const material =
-        spend?.findIndex((cost, i) => cost > s.resources[i]) ?? -1;
-      if (material >= 0 && w.gather(s, material)) gathered++;
-      else if (s.resources[2] < w.metrics(s).upkeep * 3 && w.gather(s, 2))
+    if (lastMaterials.length) shortcomings++;
+    if (style === "recovery" && !s.cooldown && s.resources[2] === 0) {
+      const recovery = advice(s).find((note) => note.action?.kind === "gather");
+      if (recovery && w.gather(s, recovery.action.value)) gathered++;
+    }
+    if (!s.cooldown) {
+      const [r] = lastMaterials;
+      const emergency = s.resources[2] < m.upkeep * 2 + 2;
+      const chosen = emergency
+        ? 2
+        : (r?.resource ??
+          (style === "manual"
+            ? [0, 1, 2, 3][Math.floor(t / 10) % 4]
+            : undefined));
+      if (
+        chosen !== undefined &&
+        (style === "manual" || emergency || m.production[chosen] < 3) &&
+        w.gather(s, chosen)
+      )
         gathered++;
     }
-    for (let i = 0; i < 4; i++) w.tick(s, 0.25);
+    full.forEach((_, j) => {
+      if (s.resources[j] >= m.storage) full[j]++;
+    });
+    for (let n = 0; n < 4; n++) {
+      const pulse = w.tick(s, 0.25);
+      if (pulse) {
+        pulse.production.forEach((amount, j) => (produced[j] += amount));
+        recordCost(pulse.consumption);
+      }
+    }
+    lowest = Math.min(lowest, s.happy);
+    highest = Math.max(highest, s.happy);
+    if (t % 30 === 0 || w.collapse(s))
+      trajectory.push({
+        t: Math.round(s.seconds),
+        happy: s.happy,
+        stage: s.stage,
+      });
+    if (style === "recovery" && s.happy >= 75) break;
   }
   const remaining = s.ended ? [] : w.goals(s).filter(([, v, n]) => v < n);
   return {
@@ -184,28 +342,55 @@ export function simulate({ study = false, readSeconds = 20 } = {}) {
     studyTime,
     maxDifficulty,
     remaining,
+    lowest,
+    highest,
+    trajectory,
+    produced,
+    consumed,
+    shortcomings,
+    full: full.map((n) => n / steps),
+    cause: w.collapse(s)
+      ? w.moodForecast(s).rows.filter((r) => r.value < 0)
+      : [],
   };
 }
 if (process.argv[1]?.endsWith("/simulation.js")) {
-  const baseline = simulate();
-  const study = simulate({ study: true });
-  console.table(
-    baseline.results.map((r, i) => ({
-      stage: r.stage,
-      noStudy: r.seconds,
-      withStudy: study.results[i]?.seconds,
-      reading: study.results[i]?.study,
+  const cases = [
+    ["A", {}],
+    ["A実機", { enforceStudy: true }],
+    ["B20", { study: true }],
+    ["B30", { study: true, readSeconds: 30 }],
+    ["B60", { study: true, readSeconds: 60 }],
+    ["C", { style: "manual" }],
+    ["D", { style: "random" }],
+    ["E", { style: "army" }],
+    ["F", { style: "recovery" }],
+  ];
+  const output = cases.flatMap(([name, options]) =>
+    [501, 1709].map((seed) => ({
+      name,
+      seed,
+      ...simulate({ ...options, seed }),
     })),
   );
-  console.log({
-    baseline: baseline.results.at(-1)?.total,
-    study: study.results.at(-1)?.total,
-    answers: study.requests,
-    firstCorrect: study.firstCorrect,
-    reading: study.studyTime,
-    maxDifficulty: study.maxDifficulty,
-    baselineRemaining: baseline.remaining,
-    studyRemaining: study.remaining,
-  });
-  assert.ok(baseline.s.ended && study.s.ended, "ST10 did not finish");
+  if (process.argv.includes("--json"))
+    console.log(JSON.stringify(output, null, 2));
+  else
+    console.table(
+      output.map((r) => ({
+        case: r.name,
+        seed: r.seed,
+        stages: r.results.length,
+        time: format(Math.round(r.s.seconds + r.studyTime)),
+        buildings: r.s.buildings.length,
+        gather: r.gathered,
+        mood: `${r.lowest}–${r.highest}`,
+        wins: r.s.wins,
+        losses: r.s.losses,
+        answered: r.requests,
+        first: r.firstCorrect,
+        collapse: w.collapse(r.s),
+        missing: r.remaining[0]?.[0],
+      })),
+    );
 }

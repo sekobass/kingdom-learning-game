@@ -78,7 +78,7 @@ export function questionDialog(d, stage = d.learning.active.hints) {
             ? `<button data-do="suggest" data-kind="${q.suggestion}">${buildings[q.suggestion][0]}の建設を選ぶ</button>`
             : "";
   const explanation = a.result
-    ? `<div class="feedback"><strong>${a.result === "explained" ? "いっしょに確かめよう" : resultName[a.result]}</strong><p>答えは「${q.options[q.answer]}」</p><p>${q.explanation}</p>${a.bonus ? `<p>報酬 ${a.reward ? goods[q.reward.resource] + " +" + a.reward + "・" : ""}建設短縮・生産と人口増加を${a.bonus}秒間加速</p>` : a.reward ? `<p>報酬 ${goods[q.reward.resource]} +${a.reward}</p>` : ""}</div><button class="primary" data-do="close">王国に戻る</button>${recommendation}`
+    ? `<div class="feedback"><strong>${a.result === "explained" ? "いっしょに確かめよう" : resultName[a.result]}</strong><p>答えは「${q.options[q.answer]}」</p><p>${q.explanation}</p>${a.bonus ? `<p>報酬 ${a.reward ? goods[a.rewardResource ?? q.reward.resource] + " +" + a.reward + "・" : ""}建設短縮・生産2倍と人口増加を${a.bonus}秒間加速${a.moodReward ? "・満足度＋" + a.moodReward + "pt" : ""}</p>` : a.reward ? `<p>報酬 ${goods[a.rewardResource ?? q.reward.resource]} +${a.reward}</p>` : ""}</div><button class="primary" data-do="close">王国に戻る</button>${recommendation}`
     : "";
   const nav =
     stage && !a.result

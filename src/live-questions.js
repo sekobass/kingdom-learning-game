@@ -1,4 +1,5 @@
-import { buildings, metrics } from "./world.js";
+import { baseProduction } from "./balance.js";
+import { buildCost, enemyComposition, metrics } from "./world.js";
 import { byId, questions, reward } from "./questions.js";
 import {
   bars,
@@ -42,6 +43,10 @@ export function validSnapshot(state) {
     Array.isArray(state.costs) &&
     state.costs.length === 3 &&
     state.costs.every((n) => Number.isSafeInteger(n) && n > 0 && n <= 10000) &&
+    (state.farmYield === undefined ||
+      (Number.isInteger(state.farmYield) &&
+        state.farmYield > 0 &&
+        state.farmYield <= 100)) &&
     (state.kind !== "defense" || (state.stage >= 6 && state.threat > 0))
   );
 }
@@ -50,7 +55,7 @@ export function snapshot(world, level, slot) {
   const m = metrics(world);
   const threat =
     world.enemies.length ||
-    (world.warning > 0 ? 2 + Math.floor((world.stage - 6) / 2) : 0);
+    (world.warning > 0 ? enemyComposition(world).length : 0);
   const available =
     threat && world.stage >= 6 ? liveKinds : liveKinds.slice(0, 4);
   let kind = available[(slot - 1) % available.length];
@@ -61,7 +66,8 @@ export function snapshot(world, level, slot) {
     stage: world.stage,
     level,
     variant: slot - 1,
-    costs: [buildings.house[2][0], buildings.farm[2][0], buildings.wood[2][0]],
+    costs: ["house", "farm", "wood"].map((kind) => buildCost(world, kind)[0]),
+    farmYield: baseProduction.farm,
     wood: Math.floor(world.resources[0]),
     pop: world.pop,
     cap: m.cap,
@@ -112,7 +118,7 @@ function readSnapshot(s) {
     const needed = houses * cost + reserve;
     const missing = rest(s.wood, needed);
     return arithmetic(
-      `王国に木材が${s.wood}あります。民家は1軒につき木材${cost}です。${houses}軒建てる計画で、工事後に木材${reserve}を残します。`,
+      `王国に木材が${s.wood}あります。民家は1軒につき木材${cost}です。${houses}軒建てる計画で、工事後に木材${reserve}を残します。${s.farmYield === undefined ? "" : "計画は次の1軒と同じ単価で見積もります。"}`,
       "追加で集める木材は最少でいくつ？",
       missing,
       [needed, s.wood, rest(s.wood, houses * cost), missing + cost],
@@ -181,9 +187,10 @@ function readSnapshot(s) {
     const surplus = s.income - s.upkeep;
     const target = s.food + Math.max(surplus, 0) * pulses + 1;
     const minimum = Math.ceil((target - s.food) / pulses) - surplus;
-    const farms = Math.ceil(minimum / 10);
+    const yieldPerFarm = s.farmYield ?? 10;
+    const farms = Math.ceil(minimum / yieldPerFarm);
     return arithmetic(
-      `食料は今${s.food}。5秒ごとに基本生産${s.income}、消費${s.upkeep}です。畑1つは5秒に10を生産します。畑を完成させてから${pulses}回の生産で、食料は${target}以上必要です。倉の上限と学習ボーナスを考えない場合を計算しましょう。`,
+      `食料は今${s.food}。5秒ごとに基本生産${s.income}、消費${s.upkeep}です。畑1つは5秒に${yieldPerFarm}を生産します。畑を完成させてから${pulses}回の生産で、食料は${target}以上必要です。倉の上限と学習ボーナスを考えない場合を計算しましょう。`,
       "少なくとも畑をいくつ増やす？",
       farms,
       [farms + 1, Math.max(0, farms - 1), pulses + farms, minimum],
@@ -195,7 +202,7 @@ function readSnapshot(s) {
           ["今の食料", s.food],
           ["5秒ごとの基本生産", s.income],
           ["5秒ごとの消費", s.upkeep],
-          ["畑1つの生産", "5秒に10"],
+          ["畑1つの生産", `5秒に${yieldPerFarm}`],
           ["生産の回数", pulses + "回"],
           ["目標の食料", target],
         ],
@@ -212,7 +219,7 @@ function readSnapshot(s) {
         ],
         [
           "基本生産と消費を考えた後、畑1つ分の生産を使って必要な畑の数を考えます。",
-          `□ − （${s.income} − ${s.upkeep}） ＝ □、□ ÷ 10 ＝ □ あまり □`,
+          `□ − （${s.income} − ${s.upkeep}） ＝ □、□ ÷ ${yieldPerFarm} ＝ □ あまり □`,
         ],
       ),
     );
@@ -256,7 +263,7 @@ function readSnapshot(s) {
   )[0];
   const choice = closest[0] + "の計画";
   return {
-    body: `王国の木材は${s.wood}です。計画の木材総額は、民家${plans[0][2]}、畑${plans[1][2]}、木こり小屋${plans[2][2]}です。不足と余りを同じ「差」として、その差が最小の計画を先に検討します。同じ差なら総額が小さい方です。`,
+    body: `王国の木材は${s.wood}です。計画の木材総額は、民家${plans[0][2]}、畑${plans[1][2]}、木こり小屋${plans[2][2]}です。不足と余りを同じ「差」として、その差が最小の計画を先に検討します。同じ差なら総額が小さい方です。${s.farmYield === undefined ? "" : "各計画は次の1軒と同じ単価で見積もります。"}`,
     prompt: "先に検討する計画は？",
     solution: choice,
     choices: [...plans.map(([name]) => name + "の計画"), "どれも検討しない"],

@@ -93,9 +93,15 @@ try {
     await page.locator("#guide-next button").click();
     assert.match(await page.locator("#map-hint").textContent(), /畑を建てる/);
     await page.locator('[data-do="cancel-place"]').click();
-    assert.ok(await page.locator("#guidance").evaluate(el => el.scrollWidth <= el.clientWidth));
-    if ([1920,1024,390].includes(width))
-      await page.locator("#guidance").screenshot({path:"test-results/guidance-"+width+".png"});
+    assert.ok(
+      await page
+        .locator("#guidance")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    );
+    if ([1920, 1024, 390].includes(width))
+      await page
+        .locator("#guidance")
+        .screenshot({ path: "test-results/guidance-" + width + ".png" });
     assert.equal(
       await page.locator("body").evaluate((e) => e.scrollWidth),
       width,
@@ -114,7 +120,10 @@ try {
       await page.keyboard.press("ArrowRight");
       await page.keyboard.press("Enter");
     }
-    await page.locator("#toast").filter({hasText:"民家の建設を始めました。"}).waitFor();
+    await page
+      .locator("#toast")
+      .filter({ hasText: "民家の建設を始めました。" })
+      .waitFor();
     const sample = () =>
       map.evaluate((c) => {
         const { a, e, f } = c.getContext("2d").getTransform();
@@ -123,11 +132,16 @@ try {
     await page.locator("#pause").click();
     const beforePan = await sample();
     if (width >= 1200) {
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await map.scrollIntoViewIfNeeded();
+      const currentBox = await map.boundingBox();
+      await page.mouse.move(
+        currentBox.x + currentBox.width / 2,
+        currentBox.y + currentBox.height / 2,
+      );
       await page.mouse.down();
       await page.mouse.move(
-        box.x + box.width / 2 + 100,
-        box.y + box.height / 2 + 30,
+        currentBox.x + currentBox.width / 2 + 100,
+        currentBox.y + currentBox.height / 2 + 30,
         { steps: 5 },
       );
       await page.mouse.up();
@@ -378,46 +392,72 @@ try {
     await page.screenshot({ path: `test-results/${name}.png` });
     await page.close();
   }
-  const titlePage = await browser.newPage({viewport:{width:390,height:844}});
+  const titlePage = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+  });
   await titlePage.clock.install();
   await titlePage.goto(url);
   // Verify text contrast, including the unavailable Continue button.
-  const titleContrast = await titlePage.locator(".title-panel button").evaluateAll(buttons => {
-    const luminance = css => {
-      const channels = css.match(/\d+(?:\.\d+)?/g).slice(0,3).map(Number).map(v=>v/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);
-      return channels[0]*0.2126 + channels[1]*0.7152 + channels[2]*0.0722;
-    };
-    return buttons.map(button => {
-      const style = getComputedStyle(button);
-      const a = luminance(style.color), b = luminance(style.backgroundColor);
-      return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
+  const titleContrast = await titlePage
+    .locator(".title-panel button")
+    .evaluateAll((buttons) => {
+      const luminance = (css) => {
+        const channels = css
+          .match(/\d+(?:\.\d+)?/g)
+          .slice(0, 3)
+          .map(Number)
+          .map((v) => v / 255)
+          .map((v) =>
+            v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4,
+          );
+        return (
+          channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722
+        );
+      };
+      return buttons.map((button) => {
+        const style = getComputedStyle(button);
+        const a = luminance(style.color),
+          b = luminance(style.backgroundColor);
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      });
     });
-  });
-  assert.ok(titleContrast.every(ratio=>ratio>=4.5), "Title button contrast: "+titleContrast.join(", "));
-  await titlePage.screenshot({path:"test-results/title-mobile.png"});
+  assert.ok(
+    titleContrast.every((ratio) => ratio >= 4.5),
+    "Title button contrast: " + titleContrast.join(", "),
+  );
+  await titlePage.screenshot({ path: "test-results/title-mobile.png" });
   assert.equal(await titlePage.locator("#title-continue").isDisabled(), true);
   await titlePage.locator("#title-new").click();
-  await titlePage.getByRole("button", { name:"開拓を始める" }).click();
+  await titlePage.getByRole("button", { name: "開拓を始める" }).click();
   await titlePage.locator('#gather [data-index="0"]').click();
-  assert.equal(await titlePage.locator("#gather button:disabled").count(),4);
+  assert.equal(await titlePage.locator("#gather button:disabled").count(), 4);
   await titlePage.locator("#return-title").click();
-  assert.equal(await titlePage.locator("#game-main").isVisible(),false);
-  const storedTitle = await titlePage.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);
+  assert.equal(await titlePage.locator("#game-main").isVisible(), false);
+  const storedTitle = await titlePage.evaluate(
+    (k) => JSON.parse(localStorage.getItem(k)),
+    key,
+  );
   await titlePage.clock.runFor(12000);
-  assert.deepEqual(await titlePage.evaluate(k=>JSON.parse(localStorage.getItem(k)),key),storedTitle);
+  assert.deepEqual(
+    await titlePage.evaluate((k) => JSON.parse(localStorage.getItem(k)), key),
+    storedTitle,
+  );
   await titlePage.locator("#title-new").click();
-  await titlePage.getByRole("button",{name:"キャンセル"}).click();
+  await titlePage.getByRole("button", { name: "キャンセル" }).click();
   await titlePage.locator("#title-continue").click();
-  assert.equal(await titlePage.locator("#gather button:disabled").count(),4);
+  assert.equal(await titlePage.locator("#gather button:disabled").count(), 4);
   await titlePage.clock.runFor(10500);
-  assert.equal(await titlePage.locator("#gather button:disabled").count(),0);
+  assert.equal(await titlePage.locator("#gather button:disabled").count(), 0);
   await titlePage.locator("#return-title").click();
   await titlePage.locator("#title-new").click();
-  await titlePage.getByRole("button",{name:"新しく始める"}).click();
-  await titlePage.getByRole("button",{name:"開拓を始める"}).click();
-  const restarted = await titlePage.evaluate(k=>JSON.parse(localStorage.getItem(k)),key);
-  assert.equal(restarted.world.resources[0],66);
-  assert.equal(restarted.world.cooldown,0);
+  await titlePage.getByRole("button", { name: "新しく始める" }).click();
+  await titlePage.getByRole("button", { name: "開拓を始める" }).click();
+  const restarted = await titlePage.evaluate(
+    (k) => JSON.parse(localStorage.getItem(k)),
+    key,
+  );
+  assert.equal(restarted.world.resources[0], 66);
+  assert.equal(restarted.world.cooldown, 0);
   await titlePage.close();
   const autosavePage = await browser.newPage();
   await autosavePage.clock.install();
@@ -440,6 +480,8 @@ try {
   s.world.stage = 7;
   s.world.pop = 22;
   s.world.happy = 91;
+  s.world.activeEvent = { id: "event-1", kind: "merchant" };
+  s.world.eventSerial = 1;
   s.world.resources = [145, 109, 162, 74];
   s.world.buildings = [
     ["farm", 9, 9],
@@ -480,7 +522,74 @@ try {
   await page.locator("#title-continue").click();
   await page.locator("#pause").click();
   await page.screenshot({ path: "test-results/kingdom.png", fullPage: true });
+  await page.locator("#mood").click();
+  await page.getByRole("heading", { name: "住民満足度" }).waitFor();
+  assert.match(await page.locator("dialog").textContent(), /金貨／5秒/);
+  await page.screenshot({ path: "test-results/v2-mood.png" });
+  await page.getByRole("button", { name: "閉じる" }).click();
+  await page.locator("#events").click();
+  await page.getByRole("heading", { name: "旅の商人" }).waitFor();
+  await page.screenshot({ path: "test-results/v2-event.png" });
+  await page.getByRole("button", { name: "商人を迎える" }).click();
+  await page.locator('[data-tab="trade"]').click();
+  await page.locator("#trade-lots").selectOption("2");
+  assert.match(await page.locator("#actions").textContent(), /特別価格/);
+  assert.match(
+    await page.locator("#actions").textContent(),
+    /買う：16個／金貨14/,
+  );
+  await page.locator("#actions").scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "test-results/v2-trade.png" });
   await page.close();
+
+  for (const [width, height, happy, file] of [
+    [1366, 768, 80, "v2-st1"],
+    [1024, 768, 54, "v2-tablet-warning"],
+    [390, 844, 49, "v2-gameover"],
+  ]) {
+    const view = await browser.newPage({
+      viewport: { width, height },
+      hasTouch: width < 1200,
+    });
+    const fixture = fresh();
+    fixture.savedAt = new Date().toISOString();
+    fixture.world.happy = happy;
+    fixture.settings.frequency = 0;
+    await view.addInitScript(
+      ({ key, fixture }) => {
+        if (!localStorage.getItem(key))
+          localStorage.setItem(key, JSON.stringify(fixture));
+      },
+      { key, fixture },
+    );
+    await view.goto(url);
+    await view.locator("#title-continue").click();
+    if (happy < 50) {
+      await view
+        .getByRole("heading", { name: "王国が崩壊しました", exact: true })
+        .waitFor();
+      await view.reload();
+      await view.locator("#title-continue").click();
+      await view
+        .getByRole("heading", { name: "王国が崩壊しました", exact: true })
+        .waitFor();
+      await view.screenshot({ path: `test-results/${file}.png` });
+      await view
+        .getByRole("button", { name: "このステージの最初からやり直す" })
+        .click();
+      await view.waitForFunction(() => !document.querySelector("dialog").open);
+      assert.match(await view.locator("#mood").textContent(), /80%/);
+    } else {
+      if (happy === 54)
+        assert.match(await view.locator("#mood").textContent(), /危機/);
+      assert.equal(
+        await view.locator("body").evaluate((el) => el.scrollWidth),
+        width,
+      );
+      await view.screenshot({ path: `test-results/${file}.png` });
+    }
+    await view.close();
+  }
 } finally {
   await browser?.close();
   server.close();

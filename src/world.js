@@ -1,3 +1,15 @@
+import {
+  baseProduction,
+  productionResource,
+  serviceRules,
+  limitFor,
+  stagePopulation,
+  collectTargets,
+  goldMaintenance,
+  collapse,
+} from "./balance.js";
+import { tickEvents } from "./events.js";
+export { collapse, stagePopulation } from "./balance.js";
 export const goods = ["木材", "石材", "食料", "金貨"];
 export const gatherAmounts = [8, 7, 10, 5];
 export const gatherCooldown = 10;
@@ -69,7 +81,7 @@ export function createWorld() {
     stage: 1,
     ended: false,
     pop: 4,
-    happy: 75,
+    happy: 80,
     resources: [66, 28, 42, 14],
     seconds: 0,
     pulse: 0,
@@ -91,29 +103,149 @@ export function createWorld() {
     boost: 0,
     bonus: 0,
     discount: 0,
+    peakPop: 4,
+    losses: 0,
+    foodDebt: 0,
+    serviceGrace: 0,
+    moodDelta: 0,
+    eventSeed: 0,
+    eventSerial: 0,
+    nextEvent: 105,
+    cropTimer: 0,
+    cropFactor: 1,
+    merchantTimer: 0,
+    activeEvent: null,
+    lastBattle: null,
+    battleStart: null,
+    stageCorrect: false,
   };
 }
 export function metrics(s) {
   const cap = 4 + level(s, "house") * 5;
   const storage = 120 + level(s, "store") * 100;
-  const production = [
-    level(s, "wood") * 8,
-    level(s, "stone") * 7,
-    level(s, "farm") * 10 + level(s, "bakery") * 13,
-    level(s, "market") * 8,
-  ];
+  const production = [0, 0, 0, 0];
+  for (const [kind, rate] of Object.entries(baseProduction))
+    production[productionResource[kind]] += level(s, kind) * rate;
   const upkeep = Math.ceil(s.pop / 3) + s.army.length;
+  const maintenance = goldMaintenance(s, level);
   return {
     cap,
     storage,
     production,
     upkeep,
+    maintenance,
+    goldUpkeep: maintenance.army + maintenance.advanced,
     defense: level(s, "wall") * 4 + level(s, "tower") * 2,
   };
 }
+export function buildingCount(s, kind) {
+  const list = s.buildings.filter((b) => b.kind === kind);
+  const limit = limitFor(s, kind);
+  const next = Array.from(
+    { length: 10 - s.stage },
+    (_, i) => s.stage + i + 1,
+  ).find((stage) => limitFor({ ...s, stage }, kind) > limit);
+  return {
+    count: list.length,
+    building: list.filter((b) => b.remaining && !b.upgrading).length,
+    limit,
+    next,
+  };
+}
+export function buildCost(s, kind) {
+  const count = s.buildings.filter((b) => b.kind === kind).length;
+  const surcharge = Math.min(0.5, 0.045 * count);
+  return buildings[kind][2].map((amount) =>
+    Math.ceil(amount * (1 + surcharge)),
+  );
+}
+export function buildingEffect(kind) {
+  const service = serviceRules[kind];
+  if (service)
+    return `1レベルで${service.people}人に対応。充足時の目標満足度＋${service.benefit}`;
+  if (baseProduction[kind])
+    return `1レベルで${goods[productionResource[kind]]} +${baseProduction[kind]}／5秒`;
+  const effect = {
+    wall: "防御力＋4／レベル",
+    tower: "防御力＋2・侵攻予告＋8秒／レベル",
+    decor: "人口に応じて目標満足度を最大＋4",
+    castle: "王国の中心。目標満足度を最大＋2",
+    smith: "兵士の攻撃力＋2／レベル",
+  };
+  return effect[kind] ?? buildings[kind][4];
+}
+export function productionNow(s, m = metrics(s)) {
+  return m.production.map((p, i) =>
+    Math.floor(p * (s.boost > 0 ? 2 : 1) * (i === 2 ? s.cropFactor : 1)),
+  );
+}
+export function coverage(s) {
+  return Object.entries(serviceRules)
+    .filter(([, rule]) => s.stage >= rule.stage)
+    .map(([kind, rule]) => ({
+      kind,
+      ...rule,
+      capacity: level(s, kind) * rule.people,
+    }));
+}
+export function moodForecast(
+  s,
+  m = metrics(s),
+  production = productionNow(s, m),
+) {
+  const rows = [];
+  const row = (label, value, kind) => rows.push({ label, value, kind });
+  const net = production[2] - m.upkeep;
+  if (s.resources[2] <= 0) row("食料が尽きています", -42, "farm");
+  else if (s.resources[2] < m.upkeep * 2)
+    row("食料の備蓄が少ない", -18, "farm");
+  else if (net < 0 && s.foodDebt >= 3)
+    row("食料の赤字が続いています", -10, "farm");
+  else row("食料の供給", 6, "farm");
+  row("住宅の空き", m.cap > s.pop ? 4 : -7, "house");
+  for (const rule of coverage(s)) {
+    const ratio = Math.min(1, rule.capacity / s.pop);
+    const value = Math.round(
+      ratio * rule.benefit - (1 - ratio) * rule.shortage,
+    );
+    row(
+      `${buildings[rule.kind][0]}：${rule.capacity}人分／人口${s.pop}人`,
+      s.serviceGrace > 0 ? Math.max(0, value) : value,
+      rule.kind,
+    );
+  }
+  if (s.stage >= 5)
+    row(
+      "花壇の整備",
+      Math.min(4, Math.floor((level(s, "decor") * 20) / s.pop) * 2),
+      "decor",
+    );
+  if (level(s, "castle"))
+    row("城の整備", Math.min(2, level(s, "castle")), "castle");
+  if (s.stage >= 7)
+    row("守りの整備", Math.min(4, Math.floor(m.defense / 8)), "wall");
+  if (s.enemies.length) row("侵攻中", -8, "army");
+  if (s.stage >= 6 && m.goldUpkeep > s.resources[3] + production[3])
+    row("金貨で維持費を払えない", -13, "market");
+  const target = Math.max(
+    0,
+    Math.min(100, 76 + rows.reduce((sum, e) => sum + e.value, 0)),
+  );
+  const delta =
+    s.happy > target
+      ? Math.max(-2, target - s.happy)
+      : Math.min(1, target - s.happy);
+  return { rows, target, delta };
+}
+export function nextMoodChange(s, forecast = moodForecast(s)) {
+  const nextTick = s.seconds + (5 - s.pulse);
+  return forecast.delta > 0 && Math.floor((nextTick + 1e-8) / 5) % 2 !== 0
+    ? 0
+    : forecast.delta;
+}
 export function add(s, index, amount) {
   s.resources[index] = Math.min(
-    metrics(s).storage,
+    Math.max(metrics(s).storage, s.resources[index]),
     Math.max(0, s.resources[index] + amount),
   );
 }
@@ -128,110 +260,215 @@ function pay(s, cost) {
 }
 // Operation checks are shared by the simulation, UI and persistent guidance.
 export function shortages(s, cost) {
-  return cost.flatMap((needed, i) => s.resources[i] < needed
-    ? [{ text: `${goods[i]}があと${needed - s.resources[i]}必要です。`, resource: i, needed, held: s.resources[i], missing: needed - s.resources[i] }]
-    : []);
+  return cost.flatMap((needed, i) =>
+    s.resources[i] < needed
+      ? [
+          {
+            text: `${goods[i]}があと${needed - s.resources[i]}必要です。`,
+            resource: i,
+            needed,
+            held: s.resources[i],
+            missing: needed - s.resources[i],
+          },
+        ]
+      : [],
+  );
 }
 const issue = (text) => ({ text });
 function placementIssues(s, kind, x, y) {
   if (!Object.hasOwn(buildings, kind)) return [issue("建物を選んでください。")];
   const errors = [];
+  const count = buildingCount(s, kind);
+  if (count.count >= count.limit && count.limit > 0)
+    errors.push(
+      issue(
+        `${buildings[kind][0]}は建設上限（${count.count}/${count.limit}軒）です。${count.next ? `ST${count.next}で上限が増えます。` : "完成済みの施設を強化しましょう。"}`,
+      ),
+    );
   const { w, h } = size(s);
-  if (s.stage < buildings[kind][1]) errors.push(issue(`${buildings[kind][0]}はST${buildings[kind][1]}で建てられます。`));
-  if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= w || y >= h)
+  if (s.stage < buildings[kind][1])
+    errors.push(
+      issue(`${buildings[kind][0]}はST${buildings[kind][1]}で建てられます。`),
+    );
+  if (
+    !Number.isInteger(x) ||
+    !Number.isInteger(y) ||
+    x < 0 ||
+    y < 0 ||
+    x >= w ||
+    y >= h
+  )
     errors.push(issue("地図の中の草原を選んでください。"));
   else {
     const names = { water: "川", forest: "森", mountain: "山", road: "道路" };
     const t = terrain(x, y);
-    if (t !== "grass") errors.push(issue(`${names[t]}には建てられません。草原を選びましょう。`));
-    if (s.buildings.some((b) => b.x === x && b.y === y)) errors.push(issue("ここには建物があります。空いている草原を選びましょう。"));
+    if (t !== "grass")
+      errors.push(issue(`${names[t]}には建てられません。草原を選びましょう。`));
+    if (s.buildings.some((b) => b.x === x && b.y === y))
+      errors.push(
+        issue("ここには建物があります。空いている草原を選びましょう。"),
+      );
   }
   return errors;
 }
 export function canPlace(s, kind, x, y) {
   return placementIssues(s, kind, x, y).length === 0;
 }
-export function tradeQuote(s, i, buy, toOrder = false) {
-  const lot = s.stage >= 8 ? 16 : 8,
-    total = buy ? lot : lot / 2,
+export function tradeQuote(s, i, buy, toOrder = false, lots = 1) {
+  const lot = (s.stage >= 8 ? 16 : 8) * lots,
+    total = buy ? lot : Math.floor(lot * (s.merchantTimer > 0 ? 0.75 : 0.5)),
     to = buy ? i : 3,
     from = buy ? 3 : i,
-    cost = buy ? total : lot;
+    cost = buy ? Math.ceil(lot * (s.merchantTimer > 0 ? 0.875 : 1)) : lot;
   const order = toOrder && !buy ? publicOrder(s) : null;
-  const earmarked = order?.resource === 3 && !s.ended
-    ? Math.min(total, order.target - order.delivered) : 0;
+  const earmarked =
+    order?.resource === 3 && !s.ended
+      ? Math.min(total, order.target - order.delivered)
+      : 0;
   return { lot, total, to, from, cost, earmarked };
 }
 export function checkAction(s, op, args = {}) {
-  const { kind, x, y, b, i, buy, toOrder, type } = args;
+  const { kind, x, y, b, i, buy, toOrder, type, lots = 1 } = args;
+  if (collapse(s))
+    return [issue("王国が崩壊しました。再挑戦から開拓を再開できます。")];
   switch (op) {
     case "build":
-      return [...placementIssues(s, kind, x, y),
-        ...(Object.hasOwn(buildings, kind) ? shortages(s, buildings[kind][2]) : [])];
+      return [
+        ...placementIssues(s, kind, x, y),
+        ...(Object.hasOwn(buildings, kind)
+          ? shortages(s, buildCost(s, kind))
+          : []),
+      ];
     case "upgrade": {
-      if (!b || !s.buildings.includes(b)) return [issue("強化する建物を地図で選びましょう。")];
+      if (!b || !s.buildings.includes(b))
+        return [issue("強化する建物を地図で選びましょう。")];
       const errors = [];
       if (s.stage < 5) errors.push(issue("施設の強化はST5からできます。"));
-      if (b.remaining) errors.push(issue(`${b.upgrading ? "強化" : "建設"}中です。完成まであと${Math.ceil(b.remaining)}秒です。`));
+      if (b.remaining)
+        errors.push(
+          issue(
+            `${b.upgrading ? "強化" : "建設"}中です。完成まであと${Math.ceil(b.remaining)}秒です。`,
+          ),
+        );
       if (b.level >= 3) errors.push(issue("すでに最大レベルです。"));
       return [...errors, ...(b.level < 3 ? shortages(s, upgradeCost(b)) : [])];
     }
     case "gather":
-      if (!Number.isInteger(i) || i < 0 || i > 3) return [issue("集める資源を選びましょう。")];
+      if (!Number.isInteger(i) || i < 0 || i > 3)
+        return [issue("集める資源を選びましょう。")];
       const errors = [];
-      if (s.cooldown > 0) errors.push(issue(`次の手動調達まであと${Math.ceil(s.cooldown)}秒です。`));
-      if (s.resources[i] >= metrics(s).storage) errors.push(issue(`${goods[i]}がいっぱいです（${s.resources[i]}/${metrics(s).storage}）。資源を使うか、ST3以降なら倉庫を建てましょう。`));
+      if (s.cooldown > 0)
+        errors.push(
+          issue(`次の手動調達まであと${Math.ceil(s.cooldown)}秒です。`),
+        );
+      if (s.resources[i] >= metrics(s).storage)
+        errors.push(
+          issue(
+            `${goods[i]}がいっぱいです（${s.resources[i]}/${metrics(s).storage}）。資源を使うか、ST3以降なら倉庫を建てましょう。`,
+          ),
+        );
       return errors;
     case "trade": {
-      if (!Number.isInteger(i) || i < 0 || i > 2) return [issue("売買する資源を選びましょう。")];
+      if (!Number.isInteger(i) || i < 0 || i > 2)
+        return [issue("売買する資源を選びましょう。")];
       const errors = [];
-      if (!level(s, "market")) errors.push(issue(s.stage < 4 ? "ST4で市場を建てると交易できます。" : s.buildings.some(b => b.kind === "market") ? "市場が完成すると交易できます。" : "市場を建てると交易できます。"));
-      const q = tradeQuote(s, i, buy, toOrder);
-      const cost = [0, 0, 0, 0]; cost[q.from] = q.cost;
+      if (!level(s, "market"))
+        errors.push(
+          issue(
+            s.stage < 4
+              ? "ST4で市場を建てると交易できます。"
+              : s.buildings.some((b) => b.kind === "market")
+                ? "市場が完成すると交易できます。"
+                : "市場を建てると交易できます。",
+          ),
+        );
+      if (![1, 2, 3].includes(lots))
+        return [issue("数量は1〜3組から選びましょう。")];
+      const q = tradeQuote(s, i, buy, toOrder, lots);
+      const cost = [0, 0, 0, 0];
+      cost[q.from] = q.cost;
       errors.push(...shortages(s, cost));
-      const lack = s.resources[q.to] + q.total - q.earmarked - metrics(s).storage;
-      if (lack > 0) errors.push(issue(`${goods[q.to]}の保有量は${s.resources[q.to]}個、保管上限は${metrics(s).storage}個です。この交易にはあと${lack}個分の空きが必要です。${goods[q.to]}を使うか倉庫を建てましょう。`));
+      const lack =
+        s.resources[q.to] + q.total - q.earmarked - metrics(s).storage;
+      if (lack > 0)
+        errors.push(
+          issue(
+            `${goods[q.to]}の保有量は${s.resources[q.to]}個、保管上限は${metrics(s).storage}個です。この交易にはあと${lack}個分の空きが必要です。${goods[q.to]}を使うか倉庫を建てましょう。`,
+          ),
+        );
       return errors;
     }
     case "train": {
-      if (!Object.hasOwn(units, type)) return [issue("育てる兵士を選びましょう。")];
+      if (!Object.hasOwn(units, type))
+        return [issue("育てる兵士を選びましょう。")];
       const errors = [];
-      if (!level(s, "barracks")) errors.push(issue(s.stage < 6 ? "兵舎はST6で建てられます。" : s.buildings.some(b => b.kind === "barracks") ? "兵舎が完成すると兵士を育てられます。" : "兵舎を建てましょう。"));
-      if (s.army.length + s.training.length >= s.pop) errors.push(issue(`兵士の育成枠がいっぱいです（${s.army.length + s.training.length}/${s.pop}人）。人口を増やしましょう。`));
+      if (!level(s, "barracks"))
+        errors.push(
+          issue(
+            s.stage < 6
+              ? "兵舎はST6で建てられます。"
+              : s.buildings.some((b) => b.kind === "barracks")
+                ? "兵舎が完成すると兵士を育てられます。"
+                : "兵舎を建てましょう。",
+          ),
+        );
+      if (s.army.length + s.training.length >= s.pop)
+        errors.push(
+          issue(
+            `兵士の育成枠がいっぱいです（${s.army.length + s.training.length}/${s.pop}人）。人口を増やしましょう。`,
+          ),
+        );
       const u = units[type];
       return [...errors, ...shortages(s, [0, 0, u[5], u[6]])];
     }
     case "deliver": {
       const order = publicOrder(s);
-      if (s.ended || !order || order.delivered >= order.target) return [issue("今の納入目標はありません。")];
-      if (s.resources[order.resource] <= 0) return shortages(s, goods.map((_, i) => i === order.resource ? 1 : 0));
+      if (s.ended || !order || order.delivered >= order.target)
+        return [issue("今の納入目標はありません。")];
+      if (s.resources[order.resource] <= 0)
+        return shortages(
+          s,
+          goods.map((_, i) => (i === order.resource ? 1 : 0)),
+        );
       return [];
     }
     case "advance":
-      return s.ended ? [issue("すべてのステージをクリアしました。")] :
-        goals(s).filter(([, v, n]) => v < n).map(([name, v, n]) => issue(`${name}：現在${v}／目標${n}（あと${n - v}）`));
-    default: return [issue("操作を選び直してください。")];
+      return s.ended
+        ? [issue("すべてのステージをクリアしました。")]
+        : goals(s)
+            .filter(([, v, n]) => v < n)
+            .map(([name, v, n]) =>
+              issue(`${name}：現在${v}／目標${n}（あと${n - v}）`),
+            );
+    default:
+      return [issue("操作を選び直してください。")];
   }
 }
 export function build(s, kind, x, y) {
-  if (checkAction(s, "build", {kind, x, y}).length) return false;
-  const [, , cost, time] = buildings[kind];
+  if (checkAction(s, "build", { kind, x, y }).length) return false;
+  const time = buildings[kind][3],
+    cost = buildCost(s, kind);
   pay(s, cost);
   s.buildings.push({
-    kind, x, y, level: 1, remaining: Math.max(2, time - s.discount), upgrading: false,
+    kind,
+    x,
+    y,
+    level: 1,
+    remaining: Math.max(2, time - s.discount),
+    upgrading: false,
   });
   s.discount = 0;
   return true;
 }
 export function upgrade(s, b) {
-  if (checkAction(s, "upgrade", {b}).length) return false;
+  if (checkAction(s, "upgrade", { b }).length) return false;
   pay(s, upgradeCost(b));
   b.remaining = buildings[b.kind][3] + b.level * 4;
   b.upgrading = true;
   return true;
 }
 export function gather(s, i) {
-  if (checkAction(s, "gather", {i}).length) return false;
+  if (checkAction(s, "gather", { i }).length) return false;
   add(s, i, gatherAmounts[i]);
   s.cooldown = gatherCooldown;
   return true;
@@ -241,9 +478,15 @@ export function shortenGatherCooldown(s) {
   s.cooldown = Math.max(0, before - gatherStudyBonus);
   return before - s.cooldown;
 }
-export function trade(s, i, buy, toOrder = false) {
-  if (checkAction(s, "trade", {i, buy, toOrder}).length) return false;
-  const { lot, total, to, from, cost, earmarked } = tradeQuote(s, i, buy, toOrder);
+export function trade(s, i, buy, toOrder = false, lots = 1) {
+  if (checkAction(s, "trade", { i, buy, toOrder, lots }).length) return false;
+  const { lot, total, to, from, cost, earmarked } = tradeQuote(
+    s,
+    i,
+    buy,
+    toOrder,
+    lots,
+  );
   add(s, from, -cost);
   add(s, to, total - earmarked);
   s.delivery += earmarked;
@@ -251,7 +494,7 @@ export function trade(s, i, buy, toOrder = false) {
   return true;
 }
 export function train(s, type) {
-  if (checkAction(s, "train", {type}).length) return false;
+  if (checkAction(s, "train", { type }).length) return false;
   const u = units[type];
   pay(s, [0, 0, u[5], u[6]]);
   s.training.push({ type, remaining: u[7] });
@@ -267,6 +510,19 @@ function move(a, x, y, max) {
     a.x += (x - a.x) * t;
     a.y += (y - a.y) * t;
   }
+}
+export function enemyComposition(s) {
+  if (s.enemies.length) return s.enemies.map((e) => e.type);
+  const types =
+    s.wave % 3 === 1
+      ? ["騎兵", "弓兵", "騎兵"]
+      : s.wave % 3 === 2
+        ? ["歩兵", "歩兵", "槍兵"]
+        : ["槍兵", "弓兵", "歩兵"];
+  return Array.from(
+    { length: Math.min(6, 2 + Math.floor((s.stage - 6) / 2)) },
+    (_, i) => types[i % types.length],
+  );
 }
 function fight(s, dt) {
   const home = [13, 9];
@@ -309,7 +565,11 @@ function fight(s, dt) {
             1,
             attack -
               units[nearest.type][2] -
-              (friendly ? 0 : Math.min(5, m.defense / 2)),
+              (friendly
+                ? 0
+                : Math.min(5, m.defense / 2) +
+                  (command.mode === "defend" ? 2 : 0) +
+                  (s.bonus > 0 ? 1 : 0)),
           );
           a.hit = 0.9;
         }
@@ -331,6 +591,17 @@ function fight(s, dt) {
     s.enemies = s.enemies.filter((a) => a.hp > 0);
     if (!s.enemies.length) {
       s.wins++;
+      s.happy = Math.min(100, s.happy + 2);
+      s.lastBattle = {
+        result: "勝利",
+        troopsLost: Math.max(
+          0,
+          (s.battleStart?.army ?? s.army.length) - s.army.length,
+        ),
+        resources: [0, 0, 0, 0],
+        mode: s.command.mode,
+      };
+      s.battleStart = null;
       s.raidIn = 72;
       add(s, 3, 24);
     } else if (
@@ -338,10 +609,20 @@ function fight(s, dt) {
     ) {
       s.enemies = [];
       s.raidIn = 75;
-      s.resources.forEach((n, i) =>
-        add(s, i, -Math.min(10, Math.floor(n * 0.12))),
-      );
-      s.happy = Math.max(20, s.happy - 8);
+      const losses = s.resources.map((n) => Math.min(10, Math.floor(n * 0.12)));
+      losses.forEach((loss, i) => add(s, i, -loss));
+      s.losses++;
+      s.lastBattle = {
+        result: "敗北",
+        troopsLost: Math.max(
+          0,
+          (s.battleStart?.army ?? s.army.length) - s.army.length,
+        ),
+        resources: losses,
+        mode: s.command.mode,
+      };
+      s.battleStart = null;
+      s.happy = Math.max(0, s.happy - 3);
     }
   } else {
     for (const a of s.army)
@@ -354,16 +635,10 @@ function fight(s, dt) {
         s.warning = Math.max(0, s.warning - dt);
         if (s.warning === 0) {
           const { w } = size(s);
-          const count = Math.min(6, 2 + Math.floor((s.stage - 6) / 2));
-          s.enemies = Array.from({ length: count }, (_, i) =>
-            fighter(
-              (s.wave % 2
-                ? ["歩兵", "弓兵", "騎兵"]
-                : ["槍兵", "弓兵", "歩兵"])[i % 3],
-              w - 1 - i * 0.8,
-              8 + i * 0.5,
-            ),
+          s.enemies = enemyComposition(s).map((type, i) =>
+            fighter(type, w - 1 - i * 0.8, 8 + i * 0.5),
           );
+          s.battleStart = { army: s.army.length };
           s.wave++;
         }
       } else {
@@ -374,6 +649,7 @@ function fight(s, dt) {
   }
 }
 export function tick(s, dt) {
+  if (collapse(s)) return;
   s.seconds += dt;
   s.cooldown = Math.max(0, s.cooldown - dt);
   for (const b of s.buildings) {
@@ -390,55 +666,45 @@ export function tick(s, dt) {
   }
   s.training = s.training.filter((t) => t.remaining > 0);
   fight(s, dt);
+  if (collapse(s)) return;
+  tickEvents(s, dt);
   s.pulse += dt;
   if (s.pulse < 5) return;
   s.pulse -= 5;
   const m = metrics(s);
-  const multiplier = s.boost > 0 ? 1.5 : 1;
-  s.harvest += Math.floor(m.production[2] * multiplier);
-  m.production.forEach((p, i) =>
-    add(s, i, Math.floor(p * multiplier) - (i === 2 ? m.upkeep : 0)),
+  const production = productionNow(s, m);
+  s.harvest += production[2];
+  s.foodDebt = production[2] < m.upkeep ? s.foodDebt + 1 : 0;
+  production.forEach((p, i) =>
+    add(s, i, p - (i === 2 ? m.upkeep : i === 3 ? m.goldUpkeep : 0)),
   );
+  const forecast = moodForecast(s, m, production);
+  s.moodDelta =
+    forecast.delta < 0 || Math.floor((s.seconds + 1e-8) / 5) % 2 === 0
+      ? forecast.delta
+      : 0;
+  s.happy += s.moodDelta;
   s.boost = Math.max(0, s.boost - 5);
   s.bonus = Math.max(0, s.bonus - 5);
-  s.happy = Math.min(
-    100,
-    Math.max(
-      15,
-      65 +
-        (s.resources[2] > m.upkeep * 2 ? 12 : -24) +
-        (m.cap > s.pop ? 5 : -5) +
-        level(s, "well") * 8 +
-        level(s, "school") * 10 +
-        level(s, "hospital") * 8 +
-        level(s, "decor") * 3 +
-        level(s, "castle") * 5 +
-        Math.min(8, m.defense) +
-        (s.enemies.length ? -12 : 0) +
-        (s.bonus ? 8 : 0),
-    ),
-  );
-  if (s.pop < m.cap && s.resources[2] > m.upkeep * 2 && s.happy >= 55) {
-    s.growth += s.boost > 0 ? 8.6 : 5;
+  s.serviceGrace = Math.max(0, s.serviceGrace - 5);
+  const pulseReport = {
+    production,
+    consumption: [0, 0, m.upkeep, m.goldUpkeep],
+  };
+  if (collapse(s)) return pulseReport;
+  if (s.pop < m.cap && s.resources[2] > m.upkeep * 2 && s.happy >= 65) {
+    const speed = s.happy >= 90 ? 1.25 : s.happy < 75 ? 0.5 : 1;
+    s.growth += (s.boost > 0 ? 8.6 : 5) * speed;
     if (s.growth >= 25) {
       s.pop++;
       s.growth -= 25;
     }
   }
+  s.peakPop = Math.max(s.peakPop, s.pop);
+  return pulseReport;
 }
 // Each stage adds a local public works order in addition to facility and population goals.
-const orders = [
-  null,
-  [0, 220],
-  [2, 900],
-  [3, 380],
-  [1, 920],
-  [2, 1300],
-  [1, 1700],
-  [3, 1400],
-  [2, 2800],
-  [2, 4300],
-];
+const orders = collectTargets;
 export function publicOrder(s) {
   const order = orders[s.stage - 1];
   return (
@@ -483,52 +749,33 @@ export function goals(s) {
       facility("house"),
       facility("farm"),
       facility("wood"),
-      population(8),
-      ["食料の累計収穫", s.harvest, 580],
+      ["食料の累計収穫", s.harvest, 170],
     ],
-    [population(27), facility("well", 2), facility("stone", 2)],
-    [population(51), facility("store", 3), facility("bakery", 3), food(85)],
-    [population(80), facility("market", 4), sales(448), reserve(3, 140)],
+    [facility("well", 2), facility("stone", 2)],
+    [facility("store", 2), facility("bakery", 2), food(24)],
+    [facility("market", 3), sales(136), reserve(3, 65)],
+    [facility("school", 2), facility("decor", 1), upgraded(2, 4)],
+    [facility("castle"), facility("barracks"), troops(4), diverse(3)],
+    [facility("wall", 4), facility("tower", 2), victories(3)],
+    [facility("smith", 2), troops(6), diverse(4), sales(240), victories(4)],
     [
-      population(116),
-      facility("school", 3),
-      facility("decor", 2),
-      upgraded(2, 15),
-    ],
-    [
-      population(152),
-      facility("castle"),
-      facility("barracks", 3),
-      troops(16),
-      diverse(4),
-    ],
-    [population(200), facility("wall", 8), facility("tower", 3), victories(6)],
-    [
-      population(248),
-      facility("smith", 3),
-      troops(24),
-      diverse(4),
-      sales(1120),
-      victories(7),
+      facility("hospital", 3),
+      food(55),
+      upgraded(3, 4),
+      reserve(2, 220),
+      victories(4),
     ],
     [
-      population(308),
-      facility("hospital", 4),
-      food(250),
-      upgraded(3, 12),
-      reserve(2, 500),
-      victories(8),
-    ],
-    [
-      population(380),
-      food(350),
-      ["満足度", s.happy, 95],
-      ["防御力", m.defense, 85],
-      victories(10),
-      reserve(0, 620),
-      reserve(1, 620),
+      food(70),
+      ["満足度", s.happy, 83],
+      ["防御力", m.defense, 32],
+      victories(5),
+      reserve(0, 210),
+      reserve(1, 170),
     ],
   ][s.stage - 1];
+  milestones.push(population(stagePopulation[s.stage - 1]));
+  milestones.push(["この段階の学習依頼に正解", s.stageCorrect ? 1 : 0, 1]);
   const order = publicOrder(s);
   if (order)
     milestones.push([
@@ -546,6 +793,8 @@ export function advance(s) {
     s.delivery = 0;
     s.shipped = 0;
     s.startWins = s.wins;
+    s.serviceGrace = 95;
+    s.stageCorrect = false;
   }
   [30, 25, 35, 20].forEach((n, i) => add(s, i, n));
   return true;
