@@ -18,6 +18,7 @@ try {
   loadError = error.message;
 }
 let onTitle = true;
+let showLockedBuildings = false;
 let lots = 1,
   collapseShown = false;
 let paused = false,
@@ -279,6 +280,33 @@ function gameoverDialog(s) {
     <div class="inline"><button data-do="retry-stage">このステージの最初からやり直す</button><button data-do="confirm-new-game">最初からやり直す</button><button data-do="gameover-title">タイトルへ戻る</button><button data-do="gameover-records">学習記録を確認する</button></div>`,
   );
 }
+function renderBuildingMenu(s) {
+  const entries = Object.entries(world.buildings);
+  const available = entries.filter(([, [, st]]) => st <= s.stage);
+  const locked = entries.filter(([, [, st]]) => st > s.stage);
+  const rows = available.map(([kind, [name, , , time]]) => {
+    const c = world.buildingCount(s, kind);
+    const cost = world.buildCost(s, kind);
+    const effect = world.buildingEffect(kind);
+    const capped = c.count >= c.limit;
+    const status = capped
+      ? "上限到達" + (c.next ? "・次 ST" + c.next : "")
+      : c.building ? "建設中 " + c.building + "軒" : "";
+    const costLabel = costText(cost);
+    return `<button class="building-row${capped ? " is-capped" : ""}" data-do="place" data-kind="${kind}" aria-pressed="${placing === kind}" title="${safe(effect)}・${safe(costLabel)}・${Math.max(2,time-s.discount)}秒">
+      <span class="item-icon" aria-hidden="true">${icons[kind]}</span>
+      <span class="building-row-body">
+        <span class="building-row-top"><strong>${safe(name)}</strong><span class="building-count">${c.count}/${c.limit}軒</span></span>
+        <span class="building-effect">${safe(effect)}</span>
+        <span class="building-row-bottom"><span class="building-cost">${safe(shorthand(cost))} · ${Math.max(2,time-s.discount)}秒</span>${status ? `<span class="building-status">${safe(status)}${capped && c.building ? "・建設中 "+c.building+"軒" : ""}</span>` : ""}</span>
+      </span></button>`;
+  }).join("");
+  const lockedRows = locked.map(([kind,[name,st]]) =>
+    `<div class="locked-building"><span class="item-icon" aria-hidden="true">${icons[kind]}</span><span>${safe(name)}</span><span class="locked-stage">ST${st}で解放</span></div>`).join("");
+  return `<div class="build-list-heading"><strong>施設一覧</strong><small>解放済み ${available.length}/${entries.length}種類</small></div>
+    <div class="building-catalog">${rows}</div>
+    ${locked.length ? `<button class="locked-toggle" data-do="toggle-locked-buildings" aria-expanded="${showLockedBuildings}" aria-controls="locked-buildings">${showLockedBuildings ? "未解放の施設を隠す" : "未解放の施設を表示"}（${locked.length}種類）</button><div id="locked-buildings" ${showLockedBuildings ? "" : "hidden"}>${lockedRows}</div>` : ""}`;
+}
 function render() {
   $("title-screen").hidden = !onTitle;
   $("game-main").hidden = onTitle;
@@ -392,14 +420,7 @@ function render() {
   if (tab === "build") {
     set(
       "actions",
-      `<div class="building-list">${Object.entries(world.buildings)
-        .map(([kind, [name, st, , time]]) => {
-          const c = world.buildingCount(s, kind),
-            cost = world.buildCost(s, kind),
-            effect = world.buildingEffect(kind);
-          return `<button data-do="place" data-kind="${kind}" aria-pressed="${placing === kind}" title="${effect}・${time}秒" ${st > s.stage ? "disabled" : ""}><span class="item-icon" aria-hidden="true">${icons[kind]}</span><span>${name}<small>${st > s.stage ? "ST" + st + "で解放" : `${c.count}/${c.limit}軒・建設中${c.building}・${c.next ? "次 ST" + c.next : ""}<br>${shorthand(cost)} · ${time}秒<br>${effect}`}</small></span></button>`;
-        })
-        .join("")}</div>`,
+      renderBuildingMenu(s),
     );
   } else if (tab === "trade") {
     set(
@@ -807,6 +828,11 @@ document.addEventListener("click", (event) => {
       }
       break;
     }
+    case "toggle-locked-buildings":
+      showLockedBuildings = !showLockedBuildings;
+      render();
+      $("actions").querySelector('[data-do="toggle-locked-buildings"]')?.focus({preventScroll:true});
+      break;
     case "place":
       placing = placing === k ? null : k;
       selected = null;
